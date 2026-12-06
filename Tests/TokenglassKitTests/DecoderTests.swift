@@ -25,10 +25,14 @@ func fixture(_ name: String, extension ext: String = "json") throws -> Data {
         let obs = try CodexDecoder.observation(account: account, rateLimits: fixture("codex-ratelimits-plus-out"), now: Date())
         #expect(obs.planName == "ChatGPT Plus")
         #expect(obs.blocked)
-        #expect(obs.windows.map(\.label) == ["5-hour", "Weekly"])
-        #expect(obs.windows[0].remaining == 0)
-        #expect(obs.windows[0].limitReached)
-        #expect(!obs.windows[1].limitReached)
+        // Weekly is the bar; the 5-hour limit is a line under it and still blocks.
+        #expect(obs.windows.map(\.label) == ["Weekly", "5h"])
+        #expect(obs.windows[1].display == .companion(of: obs.windows[0].id))
+        #expect(obs.windows[1].remaining == 0)
+        #expect(obs.windows[1].limitReached)
+        #expect(!obs.windows[0].limitReached)
+        let snapshot = ProviderSnapshot(provider: .codex, available: true, observation: obs)
+        #expect(StatusEvaluator.status(of: snapshot, now: Date(), policy: .default) == .out)
     }
 
     @Test func unknownPlanTypeIsCapitalized() {
@@ -136,21 +140,25 @@ func fixture(_ name: String, extension ext: String = "json") throws -> Data {
 @Suite struct AntigravityDecoderTests {
     @Test func groupsBecomeLabelledWindows() throws {
         let obs = try AntigravityDecoder.observation(usageJSON: fixture("agy-usage"), planName: "Google AI Pro", now: Date())
-        // Gemini's empty 5-hour limit blocks first, so it gets the bar and weekly goes under More.
-        #expect(obs.windows.map(\.label) == ["Gemini, 5-hour", "Gemini, weekly", "Claude & GPT"])
-        #expect(obs.windows[0].limitReached)
-        #expect(obs.windows[1].display == .more)
-        // An unused group reports the epoch; that is no reset time.
+        // Each group's weekly limit is its bar; the 5-hour limit is a line under it.
+        #expect(obs.windows.map(\.label) == ["Gemini", "5h", "Claude & GPT"])
+        #expect(obs.windows[0].id == "gemini-weekly")
+        #expect(obs.windows[1].display == .companion(of: "gemini-weekly"))
+        // Gemini's empty 5-hour limit still blocks.
+        #expect(obs.windows[1].limitReached)
+        // An unused group reports the epoch; that is no reset time, and it shows only its bar.
         #expect(obs.windows[2].resetsAt == nil)
         #expect(obs.windows[2].note == "not used yet")
     }
 
-    @Test func emptyWeeklyLimitWinsOverFiveHour() {
-        let weekly = UsageWindow(id: "w", label: "Weekly", remaining: 0, resetsAt: Date(), limitReached: true)
-        let session = UsageWindow(id: "s", label: "5-hour", remaining: 0, resetsAt: Date(), limitReached: true)
+    @Test func weeklyIsTheBarWhicheverHasLessLeft() {
+        let weekly = UsageWindow(id: "w", label: "Weekly", remaining: 0.96, resetsAt: Date())
+        let session = UsageWindow(id: "s", label: "5-hour", remaining: 0.87, resetsAt: Date())
         let arranged = AntigravityDecoder.arrange([session, weekly], group: "Gemini")
-        #expect(arranged[0].id == "w")
-        #expect(arranged[0].label == "Gemini, weekly")
+        #expect(arranged.map(\.id) == ["w", "s"])
+        #expect(arranged.map(\.label) == ["Gemini", "5h"])
+        #expect(arranged[1].display == .companion(of: "w"))
+        #expect(arranged.allSatisfy { $0.affectsProviderStatus })
     }
 
     @Test func planNameFromCachedUserStatus() {

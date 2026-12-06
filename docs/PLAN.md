@@ -39,10 +39,12 @@ everything configurable with sensible defaults; easy to add providers.
 If no source reports the plan, the subtitle line is left blank (no placeholder text). The plan
 line is never guessed from limits. Show the plan's observed time only in the expanded card.
 
-Window labels: Claude and Codex "5-hour" and "Weekly"; Claude extra windows ("Weekly Opus",
-"Extra usage") when reported; agy one row per enabled bucket with its own name; Cursor
-"Included" (total, with Auto and API breakdown) and "On-demand". Show only windows the source
-reports (Codex Pro has no 5-hour window).
+Layout: the weekly limit is the bar and the card's headline number, with its reset as time left
+then day and time ("Resets in 6d 2h (Sat 4:59 PM PST)"). A 5-hour limit is one line under it
+("5h 87% · resets in 11m (2:15 PM PST)") and still colours the card. Claude's model-specific limit
+("Fable") is a second bar under the overall one and never colours the card. agy shows one bar per
+model group ("Gemini", "Claude & GPT"). Cursor shows its included-usage pools and on-demand. Show
+only windows the source reports (Codex Pro has no 5-hour window).
 
 Codex pool: covers Codex and ChatGPT Work today; if the reported December merge adds chat, the
 card already reflects it because the numbers come from the same pool.

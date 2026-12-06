@@ -75,28 +75,21 @@ public enum AntigravityDecoder {
         return UsageReading(provider: .antigravity, planName: planName, observedAt: now, windows: windows)
     }
 
-    /// The bucket that blocks first gets the group's bar; the other goes under More.
-    /// Least left wins. The weekly limit wins ties and always wins once it is empty, because an
-    /// empty weekly limit keeps the group blocked even after the 5-hour limit refreshes.
+    /// The weekly limit is the group's bar, named after the group; the 5-hour limit is a line
+    /// under it. Both still count for status. A group that has not been used shows only its bar.
     static func arrange(_ buckets: [UsageWindow], group: String) -> [UsageWindow] {
-        guard !buckets.isEmpty else { return [] }
-        let isWeekly: (UsageWindow) -> Bool = { $0.label == "Weekly" }
-        let binding = buckets.first { isWeekly($0) && $0.limitReached }
-            ?? buckets.min { a, b in
-                let left = (a.remaining ?? 1, isWeekly(a) ? 0 : 1)
-                let right = (b.remaining ?? 1, isWeekly(b) ? 0 : 1)
-                return left < right
-            }!
+        guard var bar = buckets.first(where: { $0.label == "Weekly" }) ?? buckets.first else { return [] }
         let unused = buckets.allSatisfy { $0.resetsAt == nil && ($0.remaining ?? 1) >= 1 }
-        let name = group.isEmpty ? "Usage" : group
-        var bar = binding
-        bar.label = unused ? name : "\(name), \(binding.label.lowercased())"
-        bar.note = unused ? "not used yet" : nil
+        bar.label = group.isEmpty ? "Usage" : group
+        if unused {
+            bar.note = "not used yet"
+            return [bar]
+        }
         var result = [bar]
-        for other in buckets where other.id != binding.id {
+        for other in buckets where other.id != bar.id {
             var line = other
-            line.label = "\(name), \(other.label.lowercased())"
-            line.display = .more
+            line.label = other.label == "5-hour" ? "5h" : other.label
+            line.display = .companion(of: bar.id)
             result.append(line)
         }
         return result

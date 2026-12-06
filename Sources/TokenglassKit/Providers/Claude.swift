@@ -167,17 +167,23 @@ public enum ClaudeDecoder {
             ids.append(id)
             if !row.scoped, parents[row.group] == nil { parents[row.group] = id }
         }
+        let weeklyBar = parents["weekly"]
         let windows = zip(parsed, ids).map { row, id -> UsageWindow in
             let group = groupLabel(row.group)
             guard row.scoped else {
+                // The 5-hour limit is a line under the weekly bar; it still counts for status.
+                if row.group == "session", let weeklyBar {
+                    return .fromUsedPercent(id: id, label: "5h", usedPercent: row.used, resetsAt: row.reset,
+                                            limitReached: row.used >= 100, display: .companion(of: weeklyBar))
+                }
                 return .fromUsedPercent(id: id, label: group, usedPercent: row.used, resetsAt: row.reset, limitReached: row.used >= 100)
             }
-            // A scope this build cannot name is still shown, but only as detail.
+            // A model's own limit, such as Fable, is its own bar under the overall one. Other models
+            // still work when it runs out, so it never colours the card.
             let name = row.scope ?? group + " (" + row.kind.replacingOccurrences(of: "_", with: " ") + ")"
-            let parent = row.scope == nil ? nil : parents[row.group]
-            return .fromUsedPercent(id: id, label: parent == nil ? "\(group), \(name)" : name, usedPercent: row.used,
-                                    resetsAt: row.reset, limitReached: row.used >= 100,
-                                    display: parent.map { .companion(of: $0) } ?? .bar, affectsProviderStatus: false)
+            let underParent = row.scope != nil && parents[row.group] != nil
+            return .fromUsedPercent(id: id, label: underParent ? name : "\(group), \(name)", usedPercent: row.used,
+                                    resetsAt: row.reset, limitReached: row.used >= 100, affectsProviderStatus: false)
         }
         let credits = usageCreditsLine(rateLimits["extra_usage"], locale: locale)
         return UsageReading(provider: .claude, planName: planName, observedAt: now, windows: windows,

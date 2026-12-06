@@ -135,7 +135,10 @@ struct ProviderCard: View {
     var body: some View {
         let status = engine.status(of: snapshot.provider)
         let reading = snapshot.observation
-        let main = reading.map { StatusEvaluator.statusWindows($0, now: now) }?.filter { $0.remaining != nil }
+        // The headline is the bars' number (the weekly limit); lines under a bar, such as the
+        // 5-hour limit, show their own number and still colour the card.
+        let counted = reading.map { StatusEvaluator.statusWindows($0, now: now) }?.filter { $0.remaining != nil } ?? []
+        let main = (counted.contains { $0.display == .bar } ? counted.filter { $0.display == .bar } : counted)
             .min { ($0.remaining ?? 1) < ($1.remaining ?? 1) }
 
         VStack(alignment: .leading, spacing: 6) {
@@ -167,7 +170,7 @@ struct ProviderCard: View {
                 VStack(alignment: .leading, spacing: 2) {
                     WindowRow(window: window, status: windowStatus(window), now: now)
                     ForEach(live.filter { $0.display == .companion(of: window.id) }) { companion in
-                        CompanionLine(window: companion, parentReset: window.resetsAt, now: now)
+                        CompanionLine(window: companion, status: windowStatus(companion), parentReset: window.resetsAt, now: now)
                     }
                     ForEach(window.detail, id: \.self) { line in
                         Text(line).font(.caption2).foregroundStyle(.secondary)
@@ -309,23 +312,30 @@ private struct SignInNotice: View {
     }
 }
 
-/// The second limit of a group, as one line under its bar: "weekly 99% · resets Fri 1:59 PM PST (6d 20h)".
+/// A second limit under a bar, as one line: "5h 87% · resets in 11m (2:15 PM PST)".
 private struct CompanionLine: View {
     let window: UsageWindow
-    /// The bar's own reset; the companion repeats its reset only when it differs.
+    let status: ProviderStatus
+    /// The bar's own reset; the line repeats its reset only when it differs.
     var parentReset: Date?
     let now: Date
 
     var body: some View {
-        let label = window.label.prefix(1).uppercased() + window.label.dropFirst()
-        let amount = window.limitReached ? " limit reached"
-            : ": " + (window.remaining.map { "\(Int(($0 * 100).rounded()))% left" } ?? "?")
         let sameReset = window.resetsAt.flatMap { own in parentReset.map { abs(own.timeIntervalSince($0)) < 60 } } ?? false
-        let reset = sameReset ? "" : window.resetsAt.map { " · resets \(DurationText.reset($0, now: now))" } ?? ""
-        Text("\(label)\(amount)\(reset)")
-            .font(.caption2.monospacedDigit())
+        let amount = window.limitReached ? "limit reached" : window.remaining.map { "\(Int(($0 * 100).rounded()))%" }
+        let reset = sameReset ? nil : window.resetsAt.map { "resets \(DurationText.reset($0, now: now))" }
+        Text(([[window.label, amount].compactMap { $0 }.joined(separator: " ")] + [reset].compactMap { $0 }).joined(separator: " · "))
+            .font(.caption.monospacedDigit())
+            .foregroundStyle(color)
             .fixedSize(horizontal: false, vertical: true)
-            .foregroundStyle(window.limitReached ? Color.red : Color.secondary)
+    }
+
+    var color: Color {
+        switch status {
+        case .low: .orange
+        case .out: .red
+        default: .secondary
+        }
     }
 }
 

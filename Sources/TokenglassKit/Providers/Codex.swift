@@ -56,6 +56,23 @@ public enum CodexDecoder {
         }
     }
 
+    /// The weekly window is the bar; a 5-hour window of the same bucket is a line under it
+    /// ("5h"). Both still count for status.
+    static func weeklyFirst(_ windows: [UsageWindow]) -> [UsageWindow] {
+        func bucket(_ window: UsageWindow) -> Substring { window.id.split(separator: ".").first ?? "" }
+        var result: [UsageWindow] = []
+        for window in windows where !window.label.hasSuffix("5-hour") { result.append(window) }
+        for window in windows where window.label.hasSuffix("5-hour") {
+            var line = window
+            if let parent = result.first(where: { bucket($0) == bucket(window) && $0.label.hasSuffix("Weekly") }) {
+                line.label = "5h"
+                line.display = .companion(of: parent.id)
+            }
+            result.append(line)
+        }
+        return result
+    }
+
     public static func observation(account: Data, rateLimits: Data, now: Date) throws -> UsageReading {
         let decoder = JSONDecoder()
         let accountResult = try decoder.decode(AccountResult.self, from: account)
@@ -94,10 +111,7 @@ public enum CodexDecoder {
                 notes.append(credits.unlimited == true ? "Credits: unlimited" : "Credits: \(Int(value.rounded()))")
             }
         }
-        // Shorter windows first: 5-hour above Weekly.
-        windows.sort { lhs, rhs in
-            (lhs.resetsAt ?? .distantFuture) < (rhs.resetsAt ?? .distantFuture)
-        }
+        windows = weeklyFirst(windows)
 
         let blocked = limits.ordinaryUsageAllowed == false || spendCapped || anyReached
         let planType = accountResult.account?.planType ?? limits.rateLimits?.planType
