@@ -77,7 +77,7 @@ public final class UsageEngine {
     /// The visible providers in the user's order. Only the cards use it, so a reorder cannot
     /// change the menu bar or notifications.
     public var cards: [ProviderSnapshot] {
-        let rank = Dictionary(uniqueKeysWithValues: order.enumerated().map { ($1, $0) })
+        let rank = Dictionary(order.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
         return visible.sorted { rank[$0.provider, default: .max] < rank[$1.provider, default: .max] }
     }
 
