@@ -10,6 +10,7 @@ public struct ClaudeProvider: UsageProvider {
     let state: ClaudeUsageState
     let run: ClaudeUsageCommand.Run
     let apps: DesktopApps
+    let appVersion: String
 
     /// Default sign-in only (one account per provider); the plan name comes from `~/.claude.json`.
     public init(home: URL = FileManager.default.homeDirectoryForCurrentUser, apps: DesktopApps = .system) {
@@ -17,13 +18,14 @@ public struct ClaudeProvider: UsageProvider {
     }
 
     init(home: URL, timeout: TimeInterval, clock: @escaping @Sendable () -> Date, defaults: UserDefaults,
-         run: @escaping ClaudeUsageCommand.Run, apps: DesktopApps = .none) {
+         appVersion: String = ClaudeUsageState.appVersion(), run: @escaping ClaudeUsageCommand.Run, apps: DesktopApps = .none) {
         self.home = home
         self.timeout = timeout
         self.clock = clock
         self.state = ClaudeUsageState(defaults: defaults)
         self.run = run
         self.apps = apps
+        self.appVersion = appVersion
     }
 
     static let changedMessage = "Claude Code's /usage changed; update Tokenglass"
@@ -35,8 +37,8 @@ public struct ClaudeProvider: UsageProvider {
 
     public func fetch(interactive: Bool) async throws(ProviderError) -> UsageReading {
         guard let claude = CommandLineTool.find("claude", home: home) else { throw .notInstalled }
-        let version = ClaudeUsageCommand.versionKey(of: claude)
-        if state.disabledVersion == version { throw .failed(Self.changedMessage) }
+        let version = ClaudeUsageState.lockKey(claudeVersion: ClaudeUsageCommand.versionKey(of: claude), appVersion: appVersion)
+        if state.isLockedOut(key: version) { throw .unsupported(Self.changedMessage) }
 
         let now = clock()
         if let resume = state.renewalDeferral(now: now) {
@@ -53,6 +55,10 @@ public struct ClaudeProvider: UsageProvider {
         let outcome = ClaudeUsageCommand.interpret(result.output)
         switch outcome {
         case .usage(let text, let expiresAt):
+            state.recordVerifiedRun()
+            // Kept before parsing: a quota line this build cannot read must not let the next
+            // refresh start Claude Code during its renewal.
+            state.recordExpiry(expiresAt)
             let reading: UsageReading
             do {
                 reading = try ClaudeDecoder.observation(usageText: text, planName: plan, now: clock())
@@ -61,14 +67,16 @@ public struct ClaudeProvider: UsageProvider {
             } catch {
                 throw .failed("Unexpected Claude response")
             }
-            state.accept(reading, expiresAt: expiresAt)
+            state.accept(reading)
             return reading
         case .signedOut:
+            state.recordVerifiedRun()
             throw .signedOut(for: .claude)
         case .modelRequest:
-            state.disable(version: version)
-            throw .failed(Self.changedMessage)
+            state.lockOut(key: version)
+            throw .unsupported(Self.changedMessage)
         case .unreadable:
+            if state.recordAmbiguousRun(key: version) { throw .unsupported(Self.changedMessage) }
             throw .failed(result.timedOut || result.output.isEmpty ? "Claude Code did not answer" : "Unexpected Claude response")
         }
     }
@@ -110,7 +118,7 @@ public enum ClaudeDecoder {
         for line in section where !line.isEmpty {
             if line.hasPrefix("You are currently using your subscription") { continue }
             guard let match = line.wholeMatch(of: windowLine) else { throw ParseError() }
-            let used = Double(match.output.2)!
+            guard let used = Double(match.output.2), used.isFinite else { throw ParseError() }
             let label = displayLabel(String(match.output.1))
             var id = slug(label)
             if !seen.insert(id).inserted {
@@ -126,7 +134,7 @@ public enum ClaudeDecoder {
     }
 
     // `<label>: <N>% used`, then optionally ` · resets <when>`.
-    private static var windowLine: Regex<(Substring, Substring, Substring, Substring?)> { #/(.+?): (\d+(?:\.\d+)?)% used(?: · resets (.+))?/# }
+    private static var windowLine: Regex<(Substring, Substring, Substring, Substring?)> { #/(.+?): ([0-9]+(?:\.[0-9]+)?)% used(?: · resets (.+))?/# }
 
     /// "Current week (all models)" -> "Weekly, all models", "Current session" -> "5-hour".
     static func displayLabel(_ raw: String) -> String {
@@ -157,7 +165,7 @@ public enum ClaudeDecoder {
 
 /// Reset times as `/usage` words them: "Dec 11 at 12pm (America/New_York)", "11:59am (Zone)".
 enum ClaudeResetTime {
-    private static var form: Regex<(Substring, Substring?, Substring?, Substring, Substring?, Substring, Substring)> { #/(?:([A-Za-z]{3,9}) (\d{1,2}) at )?(\d{1,2})(?::(\d{2}))? ?([AaPp][Mm]) \(([^)]+)\)/# }
+    private static var form: Regex<(Substring, Substring?, Substring?, Substring, Substring?, Substring, Substring)> { #/(?:([A-Za-z]{3,9}) ([0-9]{1,2}) at )?([0-9]{1,2})(?::([0-9]{2}))? ?([AaPp][Mm]) \(([^)]+)\)/# }
     private static let months = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
 
     /// Nil when the text is not understood, the zone is unknown, or the date is not within 12
@@ -178,9 +186,11 @@ enum ClaudeResetTime {
         func moment(_ year: Int, _ month: Int, _ day: Int) -> Date? {
             let parts = DateComponents(year: year, month: month, day: day, hour: hour, minute: minute)
             guard let date = calendar.date(from: parts) else { return nil }
-            // Rejects dates that do not exist, such as Feb 30, which Calendar would roll over.
-            let back = calendar.dateComponents([.year, .month, .day], from: date)
-            return back.year == year && back.month == month && back.day == day ? date : nil
+            // Rejects times that do not exist, such as Feb 30 or 2:30am on the spring-forward day,
+            // which Calendar would roll over to another date or hour.
+            let back = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: date)
+            return back.year == year && back.month == month && back.day == day && back.hour == hour && back.minute == minute
+                ? date : nil
         }
 
         if let monthName = match.output.1, let dayText = match.output.2 {

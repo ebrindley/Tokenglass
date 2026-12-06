@@ -39,6 +39,21 @@ import Testing
         #expect(seconds < 4)
     }
 
+    @Test func helperIgnoringTermIsKilledEvenAfterTheLeaderDied() throws {
+        // The leader dies on SIGTERM; the helper (and its sleep) ignores it and is only reachable through the group.
+        let (result, seconds) = sh("(trap '' TERM; exec sleep 30) & echo $!; wait", timeout: 1)
+        #expect(result?.timedOut == true)
+        #expect(seconds < 6)
+        let helper = try #require(result.flatMap { Int32(String(decoding: $0.output, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)) })
+        // A killed process may linger as a zombie until its parent reaps it.
+        var gone = false
+        for _ in 0..<50 where !gone {
+            gone = kill(helper, 0) != 0 && errno == ESRCH
+            if !gone { usleep(20_000) }
+        }
+        #expect(gone)
+    }
+
     @Test func descendantHoldingStdoutDoesNotBlock() {
         let (result, seconds) = sh("sleep 30 & echo hi", timeout: 5)
         #expect(result.map { String(decoding: $0.output, as: UTF8.self) } == "hi\n")

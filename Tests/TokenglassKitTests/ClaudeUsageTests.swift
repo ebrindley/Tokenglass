@@ -68,6 +68,12 @@ private let ny = "America/New_York"
         }
     }
 
+    @Test func nonAsciiDigitsFailTheReadingInsteadOfCrashing() {
+        #expect(throws: ClaudeDecoder.ParseError.self) { try parse("Current session: ١٠٠% used") }
+        #expect(throws: ClaudeDecoder.ParseError.self) { try parse("Current session: 5٠% used") }
+        #expect(throws: ClaudeDecoder.ParseError.self) { try parse("Current session: " + String(repeating: "9", count: 400) + "% used") }
+    }
+
     @Test func unfamiliarTextIsAFailureNotSignedOut() {
         #expect(throws: ClaudeDecoder.ParseError.self) { try parse("Usage is unavailable right now") }
     }
@@ -106,6 +112,13 @@ private let ny = "America/New_York"
         #expect(parse("Mar 8 at 12pm (\(ny))", at: "2026-03-07T17:00:00Z") == utc("2026-03-08T16:00:00Z"))
         // 3pm EST on Mar 7; the next 9am is 17 hours away because the day is 23 hours long.
         #expect(parse("9am (\(ny))", at: "2026-03-07T20:00:00Z") == utc("2026-03-08T13:00:00Z"))
+    }
+
+    @Test func nonexistentLocalTimeIsRejected() {
+        // 2:30am does not exist in New York on 2026-03-08.
+        #expect(parse("Mar 8 at 2:30am (\(ny))", at: "2026-03-07T17:00:00Z") == nil)
+        #expect(parse("Mar 8 at 3:30am (\(ny))", at: "2026-03-07T17:00:00Z") == utc("2026-03-08T07:30:00Z"))
+        #expect(parse("Mar 8 at ١٢pm (\(ny))", at: "2026-03-07T17:00:00Z") == nil)
     }
 
     @Test func otherZones() {
@@ -163,7 +176,7 @@ final class Output: @unchecked Sendable {
         + "Current week (all models): 27% used · resets Dec 11 at 12pm (\(ny))\n\nWhat's contributing to your usage?\n"
 
     func resultJSON(text: String? = nil, localCommand: String? = "usage", turns: Int = 0, cost: Double = 0,
-                    inputTokens: Int = 0, expires: String? = "2026-12-16T09:43:40.989Z") -> Data {
+                    inputTokens: Int = 0, expires: String? = "2026-12-16T09:43:40.989Z", dropping: [String] = []) -> Data {
         var object: [String: Any] = [
             "type": "result", "subtype": "success", "is_error": false, "num_turns": turns, "total_cost_usd": cost,
             "usage": ["input_tokens": inputTokens, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0],
@@ -171,6 +184,15 @@ final class Output: @unchecked Sendable {
         ]
         if let localCommand { object["local_command"] = localCommand }
         if let expires { object["credential_expires_at"] = expires }
+        for key in dropping {
+            if key.hasPrefix("usage.") {
+                var usage = object["usage"] as! [String: Any]
+                usage[String(key.dropFirst("usage.".count))] = nil
+                object["usage"] = usage
+            } else {
+                object[key] = nil
+            }
+        }
         return try! JSONSerialization.data(withJSONObject: object)
     }
 
@@ -184,7 +206,8 @@ final class Output: @unchecked Sendable {
         var suite: String
     }
 
-    func makeSetup(version: String = "2.1.337", output: Data? = nil, now: String = "2026-12-06T15:00:00Z") throws -> Setup {
+    func makeSetup(version: String = "2.1.337", output: Data? = nil, now: String = "2026-12-06T15:00:00Z",
+                   appVersion: String = "1.0.0", timedOut: Bool = false) throws -> Setup {
         let home = FileManager.default.temporaryDirectory.appendingPathComponent("tg-claude-\(UUID().uuidString)")
         let versions = home.appendingPathComponent(".local/share/claude/versions")
         try FileManager.default.createDirectory(at: versions, withIntermediateDirectories: true)
@@ -197,12 +220,12 @@ final class Output: @unchecked Sendable {
         let recorder = Recorder()
         let out = Output(output ?? resultJSON())
         let clock = TestClock(utc(now))
-        let provider = ClaudeProvider(home: home, timeout: 30, clock: { clock.now }, defaults: defaults) { executable, arguments, environment, directory, _ in
+        let provider = ClaudeProvider(home: home, timeout: 30, clock: { clock.now }, defaults: defaults, appVersion: appVersion) { executable, arguments, environment, directory, _ in
             var isDirectory: ObjCBool = false
             let existed = FileManager.default.fileExists(atPath: directory.path, isDirectory: &isDirectory) && isDirectory.boolValue
             let empty = ((try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? ["x"]).isEmpty
             recorder.record((executable, arguments, environment, directory, existed, empty))
-            return ProcessRunner.Result(status: 0, output: out.data)
+            return ProcessRunner.Result(status: timedOut ? 143 : 0, output: out.data, timedOut: timedOut)
         }
         return Setup(home: home, provider: provider, recorder: recorder, output: out, clock: clock, defaults: defaults, suite: suite)
     }
@@ -286,27 +309,119 @@ final class Output: @unchecked Sendable {
         let setup = try makeSetup(output: bad)
         defer { cleanUp(setup) }
         let message = "Claude Code's /usage changed; update Tokenglass"
-        await #expect(throws: ProviderError.failed(message)) { try await setup.provider.fetch(interactive: false) }
+        await #expect(throws: ProviderError.unsupported(message)) { try await setup.provider.fetch(interactive: false) }
         #expect(setup.recorder.calls.count == 1)
 
         // Even if a later run would be fine, the command is not started again for this version.
         setup.output.data = resultJSON()
-        await #expect(throws: ProviderError.failed(message)) { try await setup.provider.fetch(interactive: false) }
+        await #expect(throws: ProviderError.unsupported(message)) { try await setup.provider.fetch(interactive: false) }
         #expect(setup.recorder.calls.count == 1)
 
         // The lockout survives a restart (same defaults, new provider).
-        let restarted = ClaudeProvider(home: setup.home, timeout: 30, clock: { setup.clock.now }, defaults: setup.defaults) { _, _, _, _, _ in
+        let restarted = ClaudeProvider(home: setup.home, timeout: 30, clock: { setup.clock.now }, defaults: setup.defaults, appVersion: "1.0.0") { _, _, _, _, _ in
             setup.recorder.record((URL(fileURLWithPath: "/"), [], [:], URL(fileURLWithPath: "/"), false, false))
             return nil
         }
-        await #expect(throws: ProviderError.failed(message)) { try await restarted.fetch(interactive: false) }
+        await #expect(throws: ProviderError.unsupported(message)) { try await restarted.fetch(interactive: false) }
         #expect(setup.recorder.calls.count == 1)
+
+        // Updating Tokenglass tries again.
+        let updatedApp = ClaudeProvider(home: setup.home, timeout: 30, clock: { setup.clock.now }, defaults: setup.defaults, appVersion: "1.1.0") { _, _, _, _, _ in
+            setup.recorder.record((URL(fileURLWithPath: "/"), [], [:], URL(fileURLWithPath: "/"), false, false))
+            return ProcessRunner.Result(status: 0, output: setup.output.data)
+        }
+        _ = try await updatedApp.fetch(interactive: false)
+        #expect(setup.recorder.calls.count == 2)
 
         // A new Claude Code version is tried again.
         try install(version: "2.1.400", in: setup.home)
         let reading = try await setup.provider.fetch(interactive: false)
         #expect(reading.windows.count == 1)
-        #expect(setup.recorder.calls.count == 2)
+        #expect(setup.recorder.calls.count == 3)
+    }
+
+    private let changed = ProviderError.unsupported("Claude Code's /usage changed; update Tokenglass")
+
+    @Test func threeTimeoutsInARowLockTheVersionOut() async throws {
+        let setup = try makeSetup(output: Data(), timedOut: true)
+        defer { cleanUp(setup) }
+        for _ in 0..<2 {
+            await #expect(throws: ProviderError.failed("Claude Code did not answer")) { try await setup.provider.fetch(interactive: false) }
+        }
+        await #expect(throws: changed) { try await setup.provider.fetch(interactive: false) }
+        await #expect(throws: changed) { try await setup.provider.fetch(interactive: false) }
+        #expect(setup.recorder.calls.count == 3)
+
+        // The streak is stored with the lockout, so a restart does not forget it.
+        let restarted = ClaudeProvider(home: setup.home, timeout: 30, clock: { setup.clock.now }, defaults: setup.defaults, appVersion: "1.0.0") { _, _, _, _, _ in
+            setup.recorder.record((URL(fileURLWithPath: "/"), [], [:], URL(fileURLWithPath: "/"), false, false))
+            return nil
+        }
+        await #expect(throws: changed) { try await restarted.fetch(interactive: false) }
+        #expect(setup.recorder.calls.count == 3)
+    }
+
+    @Test func aStreakAcrossARestartStillCounts() async throws {
+        let setup = try makeSetup(output: Data("not json".utf8))
+        defer { cleanUp(setup) }
+        await #expect(throws: ProviderError.failed("Unexpected Claude response")) { try await setup.provider.fetch(interactive: false) }
+        let restarted = ClaudeProvider(home: setup.home, timeout: 30, clock: { setup.clock.now }, defaults: setup.defaults, appVersion: "1.0.0") { _, _, _, _, _ in
+            setup.recorder.record((URL(fileURLWithPath: "/"), [], [:], URL(fileURLWithPath: "/"), false, false))
+            return ProcessRunner.Result(status: 1, output: Data("not json".utf8))
+        }
+        await #expect(throws: ProviderError.failed("Unexpected Claude response")) { try await restarted.fetch(interactive: false) }
+        await #expect(throws: changed) { try await restarted.fetch(interactive: false) }
+    }
+
+    @Test func aVerifiedRunResetsTheAmbiguousStreak() async throws {
+        let setup = try makeSetup(output: Data("not json".utf8))
+        defer { cleanUp(setup) }
+        for _ in 0..<2 { await #expect(throws: ProviderError.failed("Unexpected Claude response")) { try await setup.provider.fetch(interactive: false) } }
+        setup.output.data = resultJSON()
+        _ = try await setup.provider.fetch(interactive: false)
+        setup.output.data = Data("not json".utf8)
+        for _ in 0..<2 { await #expect(throws: ProviderError.failed("Unexpected Claude response")) { try await setup.provider.fetch(interactive: false) } }
+        // Two more ambiguous runs after the reset are still below the limit; the third locks.
+        await #expect(throws: changed) { try await setup.provider.fetch(interactive: false) }
+        #expect(setup.recorder.calls.count == 6)
+    }
+
+    @Test(arguments: [
+        ["num_turns"], ["total_cost_usd"], ["usage"], ["usage.input_tokens"], ["usage.output_tokens"],
+        ["usage.cache_creation_input_tokens"], ["usage.cache_read_input_tokens"], ["local_command"],
+    ])
+    func missingCountersAreNotAccepted(missing: [String]) throws {
+        let output = resultJSON(dropping: missing)
+        #expect(ClaudeUsageCommand.interpret(output) == .unreadable)
+        // Nor does a missing counter count as proof of a model run.
+        let spoofedBool = try JSONSerialization.data(withJSONObject: ["type": "result", "local_command": "usage", "num_turns": false,
+            "total_cost_usd": 0, "usage": ["input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0]])
+        #expect(ClaudeUsageCommand.interpret(spoofedBool) == .unreadable)
+    }
+
+    @Test func aRunWithMissingCountersIsAmbiguousUntilItLocksTheVersion() async throws {
+        let setup = try makeSetup(output: resultJSON(dropping: ["usage.input_tokens"]))
+        defer { cleanUp(setup) }
+        for _ in 0..<2 { await #expect(throws: ProviderError.failed("Unexpected Claude response")) { try await setup.provider.fetch(interactive: false) } }
+        await #expect(throws: changed) { try await setup.provider.fetch(interactive: false) }
+        #expect(setup.recorder.calls.count == 3)
+    }
+
+    @Test func bundleVersionFallsBackToDev() {
+        #expect(ClaudeUsageState.appVersion(bundle: Bundle(path: NSTemporaryDirectory()) ?? Bundle()) == "dev")
+    }
+
+    @Test func parseFailureStillHonoursTheRenewalWindow() async throws {
+        let setup = try makeSetup(output: resultJSON(text: "Current week (all models): 27% used\nSomething new: here\n",
+                                                     expires: "2026-12-06T15:05:00Z"))
+        defer { cleanUp(setup) }
+        await #expect(throws: ProviderError.failed("Unexpected Claude response")) { try await setup.provider.fetch(interactive: false) }
+        #expect(setup.recorder.calls.count == 1)
+
+        // 15:00 is inside the quiet window that the failed read's expiry opened.
+        setup.clock.now = utc("2026-12-06T15:01:00Z")
+        await #expect(throws: ProviderError.rateLimited(retryAfter: 64 * 60)) { try await setup.provider.fetch(interactive: false) }
+        #expect(setup.recorder.calls.count == 1)
     }
 
     @Test func unparseableOutputIsAFailureWithoutLockout() async throws {

@@ -25,7 +25,9 @@ Tokens are held in memory only. Tokenglass never reads Claude's sign-in and neve
 refreshes it: Claude Code owns both, and its refresh tokens are single-use, so a refresh
 by anyone else would sign Claude Code out. Tokenglass runs `/usage` with a minimal
 environment (no API keys or config overrides) in an empty temporary directory, and stays
-out of Claude Code's way around its own renewal. It never writes to the providers' files
+out of Claude Code's way around its own renewal. `--safe-mode` does not disable hooks that an
+organization manages (Anthropic documents this), so on a managed Mac an administrator's hooks may
+run with each refresh. It never writes to the providers' files
 or Keychain items, and never logs a token or a response body.
 
 ## Updates

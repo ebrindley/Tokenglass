@@ -54,40 +54,48 @@ enum ClaudeUsageCommand {
         case usage(text: String, expiresAt: Date?)
         /// Claude Code reports no subscription sign-in.
         case signedOut
-        /// The prompt reached the model (or cannot be shown not to have).
+        /// The prompt reached the model.
         case modelRequest
+        /// Nothing proves a local run and nothing proves a model run: a timeout, empty or non-JSON
+        /// output, or a result that lacks `local_command` or an explicit zero counter.
         case unreadable
     }
+
+    private static let tokenFields = ["input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"]
 
     static func interpret(_ output: Data) -> Outcome {
         guard let root = try? JSONSerialization.jsonObject(with: output) as? [String: Any] else { return .unreadable }
         let text = root["result"] as? String ?? ""
-        let noModelRun = isZero(root["num_turns"]) && isZero(root["total_cost_usd"]) && noTokens(root["usage"])
+        let noModelRun = hasExplicitZeroCounters(root)
 
         if noModelRun, root["type"] as? String == "result", root["local_command"] as? String == "usage" {
             return .usage(text: text, expiresAt: (root["credential_expires_at"] as? String).flatMap(parseDate))
         }
         // A sign-in complaint that made no model request is not a changed command.
         if noModelRun, ClaudeDecoder.signedOutText(text.components(separatedBy: .newlines)) { return .signedOut }
-        // Lock the version out only on evidence that the model ran; an error that never reached
-        // the model (offline, a crash) must not disable Claude until the next Claude Code update.
+        // Lock the version out at once only on evidence that the model ran; an error that never
+        // reached the model (offline, a crash) is counted as ambiguous instead.
         return madeModelRequest(root) ? .modelRequest : .unreadable
     }
 
+    /// A missing counter is not a zero: every counter must be present and zero.
+    private static func hasExplicitZeroCounters(_ root: [String: Any]) -> Bool {
+        guard isZero(root["num_turns"]), isZero(root["total_cost_usd"]), let usage = root["usage"] as? [String: Any] else { return false }
+        return tokenFields.allSatisfy { isZero(usage[$0]) }
+    }
+
     private static func madeModelRequest(_ root: [String: Any]) -> Bool {
-        let positive = { (value: Any?) in ((value as? NSNumber)?.doubleValue ?? 0) > 0 }
+        let positive = { (value: Any?) in (number(value)?.doubleValue ?? 0) > 0 }
         let usage = root["usage"] as? [String: Any] ?? [:]
-        return positive(root["num_turns"]) || positive(root["total_cost_usd"])
-            || ["input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"].contains { positive(usage[$0]) }
+        return positive(root["num_turns"]) || positive(root["total_cost_usd"]) || tokenFields.contains { positive(usage[$0]) }
     }
 
-    private static func isZero(_ value: Any?) -> Bool { (value as? NSNumber)?.doubleValue == 0 }
-
-    private static func noTokens(_ usage: Any?) -> Bool {
-        guard let usage = usage as? [String: Any] else { return false }
-        let keys = ["input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"]
-        return keys.allSatisfy { ((usage[$0] as? NSNumber)?.doubleValue ?? 0) == 0 }
+    private static func number(_ value: Any?) -> NSNumber? {
+        guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
+        return number
     }
+
+    private static func isZero(_ value: Any?) -> Bool { number(value)?.doubleValue == 0 }
 
     static func parseDate(_ text: String) -> Date? {
         let formatter = ISO8601DateFormatter()
@@ -105,7 +113,10 @@ final class ClaudeUsageState: @unchecked Sendable {
     private var expiry: Date?
 
     static let disabledKey = "claudeUsageDisabledVersion"
+    static let ambiguousKey = "claudeUsageAmbiguousRuns"
     static let expiryKey = "claudeCredentialExpiresAt"
+    /// Consecutive runs that prove neither a local answer nor a model request before the version is locked out.
+    static let ambiguousLimit = 3
     /// Claude Code renews its sign-in shortly before it expires; stay out of its way around that.
     static let renewalLead: TimeInterval = 10 * 60
     static let renewalLag: TimeInterval = 60 * 60
@@ -115,9 +126,43 @@ final class ClaudeUsageState: @unchecked Sendable {
         if let stored = defaults.object(forKey: Self.expiryKey) as? Double { expiry = Date(timeIntervalSince1970: stored) }
     }
 
-    var disabledVersion: String? { defaults.string(forKey: Self.disabledKey) }
+    /// The lockout is per Claude Code version and per Tokenglass version, so updating either retries.
+    static func lockKey(claudeVersion: String, appVersion: String) -> String { "\(claudeVersion) | Tokenglass \(appVersion)" }
 
-    func disable(version: String) { defaults.set(version, forKey: Self.disabledKey) }
+    /// Tokenglass's own version; "dev" when run outside an app bundle.
+    static func appVersion(bundle: Bundle = .main) -> String {
+        (bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "dev"
+    }
+
+    func isLockedOut(key: String) -> Bool { lock.withLock { defaults.string(forKey: Self.disabledKey) == key } }
+
+    func lockOut(key: String) {
+        lock.withLock {
+            defaults.set(key, forKey: Self.disabledKey)
+            defaults.removeObject(forKey: Self.ambiguousKey)
+        }
+    }
+
+    /// Counts one more ambiguous run; the version is locked out once the limit is reached.
+    /// Returns whether it is now locked out.
+    @discardableResult
+    func recordAmbiguousRun(key: String) -> Bool {
+        lock.withLock {
+            let stored = defaults.dictionary(forKey: Self.ambiguousKey)
+            let previous = stored?["key"] as? String == key ? (stored?["count"] as? Int ?? 0) : 0
+            let count = previous + 1
+            if count >= Self.ambiguousLimit {
+                defaults.set(key, forKey: Self.disabledKey)
+                defaults.removeObject(forKey: Self.ambiguousKey)
+                return true
+            }
+            defaults.set(["key": key, "count": count], forKey: Self.ambiguousKey)
+            return false
+        }
+    }
+
+    /// A verified local run (or a local sign-in answer) ends the streak.
+    func recordVerifiedRun() { lock.withLock { defaults.removeObject(forKey: Self.ambiguousKey) } }
 
     var lastReading: UsageReading? { lock.withLock { reading } }
 
@@ -130,13 +175,13 @@ final class ClaudeUsageState: @unchecked Sendable {
         }
     }
 
-    func accept(_ new: UsageReading, expiresAt: Date?) {
+    func recordExpiry(_ expiresAt: Date?) {
+        guard let expiresAt else { return }
         lock.withLock {
-            reading = new
-            if let expiresAt {
-                expiry = expiresAt
-                defaults.set(expiresAt.timeIntervalSince1970, forKey: Self.expiryKey)
-            }
+            expiry = expiresAt
+            defaults.set(expiresAt.timeIntervalSince1970, forKey: Self.expiryKey)
         }
     }
+
+    func accept(_ new: UsageReading) { lock.withLock { reading = new } }
 }

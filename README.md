@@ -15,11 +15,13 @@ Tokenglass only reads. It installs nothing into the tools it watches.
 | Antigravity | `agy usage --json` (the agy CLI's own sign-in) | user status Antigravity caches in its settings database |
 | Cursor | Cursor's dashboard service, signed in with the Cursor CLI's Keychain items | same service |
 
-Claude Code's `/usage` text and Cursor's calls are not stable interfaces and may change. Tokenglass
-reads the `/usage` text strictly: a line it does not understand fails the reading. If a Claude Code
-version stops answering `/usage` locally, Tokenglass stops running it for that version and shows
-"Claude Code's /usage changed; update Tokenglass" until Claude Code or Tokenglass is updated, so
-that no refresh can become a paid model request. Around the time Claude Code renews its own sign-in
+Claude Code's `/usage` text and Cursor's calls are not stable interfaces and may change.
+Tokenglass reads the `/usage` text strictly: a line it does not understand fails the reading.
+`/usage` is a local command that costs nothing. Tokenglass stops running it for a Claude Code
+version if a run ever shows signs of reaching the model, or if three runs in a row show neither
+a local answer nor a model request (a timeout, unreadable output, missing counters). The card
+then shows "Claude Code's /usage changed; update Tokenglass" over any older reading until
+Claude Code or Tokenglass is updated. Around the time Claude Code renews its own sign-in
 (10 minutes before it expires until an hour after) Tokenglass does not run it and keeps the last reading.
 
 A provider is shown when the command-line tool Tokenglass reads through is installed:
