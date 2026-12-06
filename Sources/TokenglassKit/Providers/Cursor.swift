@@ -225,7 +225,7 @@ public enum CursorDecoder {
     static func cents(_ value: Any?) -> Double? {
         let number: Double?
         if let text = value as? String {
-            number = text.allSatisfy { $0.isASCII && ($0.isNumber || $0 == "." || $0 == "-") } ? Double(text) : nil
+            number = Double(text)
         } else if let value = value as? NSNumber, CFGetTypeID(value) != CFBooleanGetTypeID() {
             number = value.doubleValue
         } else {

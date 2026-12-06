@@ -92,6 +92,7 @@ func fixture(_ name: String) throws -> Data {
     @Test(arguments: [
         (#"{"limitType":"user","individualLimit":5000,"individualUsed":964,"individualRemaining":4036}"#, "On-demand: $40.36 of $50.00 left"),
         (#"{"limitType":"user","individualLimit":"5000","individualRemaining":"4036"}"#, "On-demand: $40.36 of $50.00 left"),
+        (#"{"limitType":"user","individualLimit":"5e3","individualRemaining":"4036"}"#, "On-demand: $40.36 of $50.00 left"),
         (#"{"limitType":"team","pooledLimit":"100000","pooledRemaining":25000}"#, "On-demand: $250.00 of $1000.00 left"),
     ])
     func onDemandLineFromSpendLimit(spend: String, line: String) throws {
