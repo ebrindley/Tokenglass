@@ -29,9 +29,11 @@ let jobs: [(String, Int, String)] = [
 final class Renderer: NSObject, WKNavigationDelegate {
     var queue = jobs
     var web: WKWebView!
+    var current = "?"
 
     func next() {
-        guard let (_, px, source) = queue.first else { exit(0) }
+        guard let (file, px, source) = queue.first else { exit(0) }
+        current = file
         let side = CGFloat(px)
         web = WKWebView(frame: NSRect(x: 0, y: 0, width: side, height: side))
         web.setValue(false, forKey: "drawsBackground")
@@ -70,7 +72,7 @@ final class Renderer: NSObject, WKNavigationDelegate {
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { fail(nil) }
 
     private func fail(_ error: Error?) {
-        print("render failed for \(queue.first?.0 ?? "?"): \(String(describing: error))"); exit(1)
+        print("render failed for \(current): \(String(describing: error))"); exit(1)
     }
 }
 
