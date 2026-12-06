@@ -114,8 +114,12 @@ final class ClaudeUsageState: @unchecked Sendable {
 
     static let disabledKey = "claudeUsageDisabledVersion"
     static let ambiguousKey = "claudeUsageAmbiguousRuns"
+    static let pausedKey = "claudeUsagePausedUntil"
+    /// How long repeated ambiguous runs stop the command. Unlike a proven model request, they can
+    /// also mean Claude Code was offline, so they pause rather than lock the version out.
+    static let ambiguousPause: TimeInterval = 24 * 60 * 60
     static let expiryKey = "claudeCredentialExpiresAt"
-    /// Consecutive runs that prove neither a local answer nor a model request before the version is locked out.
+    /// Consecutive runs that prove neither a local answer nor a model request before the command pauses.
     static let ambiguousLimit = 3
     /// Claude Code renews its sign-in shortly before it expires; stay out of its way around that.
     static let renewalLead: TimeInterval = 10 * 60
@@ -143,16 +147,26 @@ final class ClaudeUsageState: @unchecked Sendable {
         }
     }
 
-    /// Counts one more ambiguous run; the version is locked out once the limit is reached.
-    /// Returns whether it is now locked out.
+    /// When the command may run again for `key`, if repeated ambiguous runs paused it.
+    func pausedUntil(key: String, now: Date) -> Date? {
+        lock.withLock {
+            guard let stored = defaults.dictionary(forKey: Self.pausedKey), stored["key"] as? String == key,
+                  let until = (stored["until"] as? Double).map(Date.init(timeIntervalSince1970:)), until > now else { return nil }
+            return until
+        }
+    }
+
+    /// Counts one more ambiguous run; the command pauses for a day once the limit is reached.
+    /// Returns whether it is now paused.
     @discardableResult
-    func recordAmbiguousRun(key: String) -> Bool {
+    func recordAmbiguousRun(key: String, now: Date) -> Bool {
         lock.withLock {
             let stored = defaults.dictionary(forKey: Self.ambiguousKey)
             let previous = stored?["key"] as? String == key ? (stored?["count"] as? Int ?? 0) : 0
             let count = previous + 1
             if count >= Self.ambiguousLimit {
-                defaults.set(key, forKey: Self.disabledKey)
+                defaults.set(["key": key, "until": now.addingTimeInterval(Self.ambiguousPause).timeIntervalSince1970],
+                             forKey: Self.pausedKey)
                 defaults.removeObject(forKey: Self.ambiguousKey)
                 return true
             }

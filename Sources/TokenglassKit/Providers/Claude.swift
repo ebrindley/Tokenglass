@@ -30,6 +30,8 @@ public struct ClaudeProvider: UsageProvider {
 
     static let changedMessage = "Claude Code's /usage changed; update Tokenglass"
 
+    static let pausedMessage = "Claude Code isn't answering /usage; trying again tomorrow"
+
     var profileFile: URL { home.appendingPathComponent(".claude.json") }
 
     public func isAvailable() -> Bool { CommandLineTool.find("claude", home: home) != nil }
@@ -41,6 +43,7 @@ public struct ClaudeProvider: UsageProvider {
         if state.isLockedOut(key: version) { throw .unsupported(Self.changedMessage) }
 
         let now = clock()
+        if state.pausedUntil(key: version, now: now) != nil { throw .unsupported(Self.pausedMessage) }
         if let resume = state.renewalDeferral(now: now) {
             // Claude Code may be renewing its sign-in; running it now could race that renewal.
             if let previous = state.lastReading { return previous }
@@ -76,7 +79,7 @@ public struct ClaudeProvider: UsageProvider {
             state.lockOut(key: version)
             throw .unsupported(Self.changedMessage)
         case .unreadable:
-            if state.recordAmbiguousRun(key: version) { throw .unsupported(Self.changedMessage) }
+            if state.recordAmbiguousRun(key: version, now: clock()) { throw .unsupported(Self.pausedMessage) }
             throw .failed(result.timedOut || result.output.isEmpty ? "Claude Code did not answer" : "Unexpected Claude response")
         }
     }

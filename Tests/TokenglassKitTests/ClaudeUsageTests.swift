@@ -341,24 +341,33 @@ final class Output: @unchecked Sendable {
     }
 
     private let changed = ProviderError.unsupported("Claude Code's /usage changed; update Tokenglass")
+    private let paused = ProviderError.unsupported("Claude Code isn't answering /usage; trying again tomorrow")
 
-    @Test func threeTimeoutsInARowLockTheVersionOut() async throws {
+    @Test func threeTimeoutsInARowPauseForADay() async throws {
         let setup = try makeSetup(output: Data(), timedOut: true)
         defer { cleanUp(setup) }
         for _ in 0..<2 {
             await #expect(throws: ProviderError.failed("Claude Code did not answer")) { try await setup.provider.fetch(interactive: false) }
         }
-        await #expect(throws: changed) { try await setup.provider.fetch(interactive: false) }
-        await #expect(throws: changed) { try await setup.provider.fetch(interactive: false) }
+        await #expect(throws: paused) { try await setup.provider.fetch(interactive: false) }
+        await #expect(throws: paused) { try await setup.provider.fetch(interactive: false) }
         #expect(setup.recorder.calls.count == 3)
 
-        // The streak is stored with the lockout, so a restart does not forget it.
+        // The pause is stored, so a restart does not forget it.
         let restarted = ClaudeProvider(home: setup.home, timeout: 30, clock: { setup.clock.now }, defaults: setup.defaults, appVersion: "1.0.0") { _, _, _, _, _ in
             setup.recorder.record((URL(fileURLWithPath: "/"), [], [:], URL(fileURLWithPath: "/"), false, false))
             return nil
         }
-        await #expect(throws: changed) { try await restarted.fetch(interactive: false) }
+        await #expect(throws: paused) { try await restarted.fetch(interactive: false) }
         #expect(setup.recorder.calls.count == 3)
+
+        // A day later the command is tried again (Claude Code may simply have been offline).
+        setup.clock.now = setup.clock.now.addingTimeInterval(24 * 60 * 60 + 1)
+        // (The stub still reports a timeout; a verified local answer is accepted regardless.)
+        setup.output.data = resultJSON()
+        let reading = try await setup.provider.fetch(interactive: false)
+        #expect(reading.windows.count == 1)
+        #expect(setup.recorder.calls.count == 4)
     }
 
     @Test func aStreakAcrossARestartStillCounts() async throws {
@@ -370,7 +379,7 @@ final class Output: @unchecked Sendable {
             return ProcessRunner.Result(status: 1, output: Data("not json".utf8))
         }
         await #expect(throws: ProviderError.failed("Unexpected Claude response")) { try await restarted.fetch(interactive: false) }
-        await #expect(throws: changed) { try await restarted.fetch(interactive: false) }
+        await #expect(throws: paused) { try await restarted.fetch(interactive: false) }
     }
 
     @Test func aVerifiedRunResetsTheAmbiguousStreak() async throws {
@@ -381,8 +390,8 @@ final class Output: @unchecked Sendable {
         _ = try await setup.provider.fetch(interactive: false)
         setup.output.data = Data("not json".utf8)
         for _ in 0..<2 { await #expect(throws: ProviderError.failed("Unexpected Claude response")) { try await setup.provider.fetch(interactive: false) } }
-        // Two more ambiguous runs after the reset are still below the limit; the third locks.
-        await #expect(throws: changed) { try await setup.provider.fetch(interactive: false) }
+        // Two more ambiguous runs after the reset are still below the limit; the third pauses.
+        await #expect(throws: paused) { try await setup.provider.fetch(interactive: false) }
         #expect(setup.recorder.calls.count == 6)
     }
 
@@ -399,11 +408,11 @@ final class Output: @unchecked Sendable {
         #expect(ClaudeUsageCommand.interpret(spoofedBool) == .unreadable)
     }
 
-    @Test func aRunWithMissingCountersIsAmbiguousUntilItLocksTheVersion() async throws {
+    @Test func aRunWithMissingCountersIsAmbiguousUntilItPauses() async throws {
         let setup = try makeSetup(output: resultJSON(dropping: ["usage.input_tokens"]))
         defer { cleanUp(setup) }
         for _ in 0..<2 { await #expect(throws: ProviderError.failed("Unexpected Claude response")) { try await setup.provider.fetch(interactive: false) } }
-        await #expect(throws: changed) { try await setup.provider.fetch(interactive: false) }
+        await #expect(throws: paused) { try await setup.provider.fetch(interactive: false) }
         #expect(setup.recorder.calls.count == 3)
     }
 
