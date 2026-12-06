@@ -46,7 +46,11 @@ Claude, Codex and agy share "Weekly limit" bars (agy's named after its groups, "
 with a "5h limit" line ("5h limit 13% used · resets in 11m (2:15 PM PST)") that still colours the
 card; Cursor keeps "Cursor Models" and "Other Models". Claude's "Fable" bar sits under its weekly
 bar, never colours the card, and is drawn light; Fable's share of the week (Fable can use up to
-50% of the weekly limit) is the light start of the weekly bar, as on Anthropic's page. Under the bars: Codex's available limit resets and credit balance,
+50% of the weekly limit) is the light start of the weekly bar, as on Anthropic's page.
+Bars use each vendor's colours from its usage page (owner decision): the first bar the main
+colour, later bars the second. Claude blue and Fable light blue, Cursor steel blue and grey,
+Antigravity green and a lighter green, Codex near-black (near-white in dark mode). Orange (low)
+and red (out) still override. Under the bars: Codex's available limit resets and credit balance,
 Claude's usage-credits spend and Cursor's on-demand spend, each only when reported. Show only
 windows the source reports (Codex Pro has no 5-hour window).
 

@@ -169,7 +169,8 @@ struct ProviderCard: View {
             }
             ForEach(bars) { window in
                 VStack(alignment: .leading, spacing: 2) {
-                    WindowRow(window: window, status: windowStatus(window), now: now)
+                    WindowRow(window: window, status: windowStatus(window), now: now,
+                              colors: VendorColors(provider: snapshot.provider, second: window.id != bars.first?.id))
                     ForEach(live.filter { $0.display == .companion(of: window.id) }) { companion in
                         CompanionLine(window: companion, status: windowStatus(companion), parentReset: window.resetsAt, now: now)
                     }
@@ -211,7 +212,8 @@ struct ProviderCard: View {
                 DisclosureGroup(isExpanded: $expanded) {
                     VStack(alignment: .leading, spacing: 6) {
                         ForEach(extra) { window in
-                            WindowRow(window: window, status: windowStatus(window), now: now)
+                            WindowRow(window: window, status: windowStatus(window), now: now,
+                                      colors: VendorColors(provider: snapshot.provider, second: true))
                         }
                         ForEach(reading?.notes ?? [], id: \.self) { note in
                             Text(note).font(.caption).foregroundStyle(.secondary)
@@ -254,6 +256,7 @@ private struct WindowRow: View {
     let window: UsageWindow
     let status: ProviderStatus
     let now: Date
+    let colors: VendorColors
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
@@ -269,7 +272,7 @@ private struct WindowRow: View {
                 ZStack(alignment: .leading) {
                     Capsule().fill(.quaternary)
                     HStack(spacing: 0) {
-                        Rectangle().fill(barColor.opacity(0.45)).frame(width: proxy.size.width * lighter)
+                        Rectangle().fill(status == .ok ? colors.light : barColor.opacity(0.45)).frame(width: proxy.size.width * lighter)
                         Rectangle().fill(barColor).frame(width: proxy.size.width * (used - lighter))
                     }
                     .clipShape(Capsule())
@@ -294,8 +297,49 @@ private struct WindowRow: View {
         case .low: .orange
         case .out: .red
         case .stale, .noData: .gray
-        default: .accentColor
+        default: colors.bar
         }
+    }
+}
+
+/// Each vendor's own bar colours, sampled from its usage page: the card's first bar takes the
+/// main colour and any later bar the second one. Low and out still show orange and red.
+struct VendorColors {
+    let provider: ProviderID
+    /// A bar after the card's first.
+    let second: Bool
+
+    var bar: Color { second ? light : main }
+
+    var main: Color {
+        switch provider {
+        case .claude: Color(hex: 0x2C92E6)
+        case .cursor: Color(hex: 0x93B1CC)
+        case .antigravity: Color(hex: 0x75A661)
+        // ChatGPT's near-black bar; near-white on a dark background, where black would vanish.
+        case .codex: Color(nsColor: NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                ? NSColor(srgbRed: 0xEC / 255, green: 0xEC / 255, blue: 0xEC / 255, alpha: 1)
+                : NSColor(srgbRed: 0x22 / 255, green: 0x25 / 255, blue: 0x29 / 255, alpha: 1)
+        })
+        }
+    }
+
+    /// Claude's Fable blue, Cursor's Other Models grey, a lighter Antigravity green.
+    var light: Color {
+        switch provider {
+        case .claude: Color(hex: 0x7BBBF4)
+        case .cursor: Color(hex: 0x7E7E7E)
+        case .antigravity: Color(hex: 0xA8CC99)
+        case .codex: main.opacity(0.45)
+        }
+    }
+}
+
+extension Color {
+    init(hex: UInt32) {
+        self.init(.sRGB, red: Double((hex >> 16) & 0xFF) / 255, green: Double((hex >> 8) & 0xFF) / 255,
+                  blue: Double(hex & 0xFF) / 255)
     }
 }
 
