@@ -119,14 +119,20 @@ jobs:
           # Commits on main only grow, so build numbers do too.
           build_number=$(git rev-list --count HEAD)
           xcodegen generate
+          # A generic destination builds every architecture; without it xcodebuild picks the runner's.
           xcodebuild -project Tokenglass.xcodeproj -scheme Tokenglass -configuration Release \
-            -derivedDataPath "$RUNNER_TEMP/dd" build \
+            -destination 'generic/platform=macOS' -derivedDataPath "$RUNNER_TEMP/dd" build \
             MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$build_number" \
             CODE_SIGN_IDENTITY=- OTHER_CODE_SIGN_FLAGS= DEVELOPMENT_TEAM=
           app="$RUNNER_TEMP/dd/Build/Products/Release/Tokenglass.app"
           plist="$app/Contents/Info.plist"
           if [[ $(plutil -extract CFBundleShortVersionString raw -o - "$plist") != "$VERSION" ]]; then
             echo "::error::The built app's version is not $VERSION."
+            exit 1
+          fi
+          archs=$(lipo -archs "$app/Contents/MacOS/Tokenglass")
+          if [[ " $archs " != *" arm64 "* || " $archs " != *" x86_64 "* ]]; then
+            echo "::error::The built app has architectures '$archs', not arm64 and x86_64."
             exit 1
           fi
       # upload-artifact drops modes and links, so the app travels as a ditto archive.
