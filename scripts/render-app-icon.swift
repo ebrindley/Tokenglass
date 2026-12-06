@@ -65,6 +65,13 @@ final class Renderer: NSObject, WKNavigationDelegate {
         }
     }
 
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { fail(error) }
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { fail(error) }
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { fail(nil) }
+
+    private func fail(_ error: Error?) {
+        print("render failed for \(queue.first?.0 ?? "?"): \(String(describing: error))"); exit(1)
+    }
 }
 
 let app = NSApplication.shared
