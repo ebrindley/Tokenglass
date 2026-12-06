@@ -102,8 +102,9 @@ import Testing
     }
 
     @Test func aChildIgnoringSIGTERMIsKilled() async {
-        let (error, seconds) = await rpc("trap '' TERM; while :; do sleep 1; done", timeout: .milliseconds(300))
+        // The ignored SIGTERM carries over exec, so sleep itself is the child that must be killed.
+        let (error, seconds) = await rpc("trap '' TERM; exec sleep 30", timeout: .milliseconds(300))
         #expect(error != nil)
-        #expect(seconds < JSONLineRPC.killDelay + 3)
+        #expect(seconds < 10, "ended by SIGKILL, not by sleep running out")
     }
 }
