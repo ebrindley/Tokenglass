@@ -201,9 +201,10 @@ command providers, 95% critical state, per-window thresholds, local-log cost est
   `design/AppIcon-small.svg`). Regenerate the PNGs with `swift scripts/render-app-icon.swift`. The vendors' brand guidelines generally do not allow
   their marks in another product's icon; if one objects, ship the same design with plain coins.
   The name stays Tokenglass.
-- Provider order (owner decision): user-configurable. Settings > Providers becomes one list that
-  can be dragged to reorder, keeping each provider's show/hide toggle. The cards follow that
-  order. Default: Claude, Codex, Antigravity, Cursor. Stored as provider IDs in UserDefaults;
-  an unknown ID is ignored and a provider missing from the list (a new one) is added at the end
+- Provider order: Settings > Providers is one list that can be dragged to reorder, each row
+  keeping its show/hide toggle. The cards follow that order; the default is Claude, Codex,
+  Antigravity, Cursor. It is stored as provider IDs in UserDefaults (`providerOrder`); an
+  unknown or repeated ID is ignored and a provider missing from the list is added at the end
   in default order. The order changes only where cards appear; the menu bar still follows the
-  provider closest to its limit, and notifications are unchanged.
+  provider closest to its limit (a full tie goes to the earlier default provider), and
+  notifications are unchanged.

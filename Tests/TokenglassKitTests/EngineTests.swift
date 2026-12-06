@@ -92,6 +92,19 @@ private func settle(_ condition: @MainActor () -> Bool) async {
         #expect(engine.visible.isEmpty)
     }
 
+    @Test func cardsFollowTheOrder() {
+        let providers = ProviderID.allCases.map { StubProvider($0, result: .success(reading($0))) }
+        let engine = UsageEngine(providers: providers)
+        #expect(engine.visible.map(\.provider) == [.claude, .codex, .antigravity, .cursor])
+
+        engine.order = [.cursor, .claude, .antigravity, .codex]
+        #expect(engine.visible.map(\.provider) == [.cursor, .claude, .antigravity, .codex])
+        #expect(engine.installed.map(\.provider) == [.cursor, .claude, .antigravity, .codex])
+
+        engine.enabled = [.codex, .cursor]
+        #expect(engine.visible.map(\.provider) == [.cursor, .codex])
+    }
+
     @Test func installingLaterShowsTheProviderOnTheNextRecheck() async {
         let stub = StubProvider(.claude, result: .success(reading(.claude)))
         stub.installed = false

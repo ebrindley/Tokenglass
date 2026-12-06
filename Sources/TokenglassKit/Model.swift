@@ -5,6 +5,17 @@ public enum ProviderID: String, Codable, CaseIterable, Sendable, Identifiable {
 
     public var id: String { rawValue }
 
+    /// Turns a saved list of raw IDs into a full order: unknown and repeated IDs are dropped,
+    /// and providers missing from the list (a newer one) follow in default order.
+    public static func ordered(_ raw: [String]) -> [ProviderID] {
+        var seen = Set<ProviderID>()
+        var result = raw.compactMap(ProviderID.init(rawValue:)).filter { seen.insert($0).inserted }
+        result += allCases.filter { !seen.contains($0) }
+        return result
+    }
+
+    var defaultRank: Int { Self.allCases.firstIndex(of: self) ?? Self.allCases.count }
+
     public var displayName: String {
         switch self {
         case .claude: "Claude"

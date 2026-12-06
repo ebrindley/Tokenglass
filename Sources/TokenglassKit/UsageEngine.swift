@@ -25,6 +25,8 @@ public final class UsageEngine {
     public private(set) var refreshing: Set<ProviderID> = []
     public var policy: StatusPolicy
     public var enabled: Set<ProviderID>
+    /// Where each provider's card appears. It changes nothing else.
+    public var order: [ProviderID]
 
     @ObservationIgnored private let providers: [ProviderID: any UsageProvider]
     @ObservationIgnored private var nextDue: [ProviderID: Date] = [:]
@@ -42,12 +44,14 @@ public final class UsageEngine {
     @ObservationIgnored private let clock: @Sendable () -> Date
 
     public init(providers: [any UsageProvider], policy: StatusPolicy = .default, enabled: Set<ProviderID>? = nil,
+                order: [ProviderID] = ProviderID.allCases,
                 clock: @escaping @Sendable () -> Date = { Date() }) {
         var map: [ProviderID: any UsageProvider] = [:]
         for provider in providers { map[provider.id] = provider }
         self.providers = map
         self.policy = policy
         self.enabled = enabled ?? Set(map.keys)
+        self.order = order
         self.clock = clock
         for id in map.keys {
             snapshots[id] = ProviderSnapshot(provider: id, available: map[id]!.isAvailable(), desktopApp: map[id]!.hasDesktopApp())
@@ -56,15 +60,15 @@ public final class UsageEngine {
 
     /// Providers whose command-line tool is installed, whether or not they are turned on.
     public var installed: [ProviderSnapshot] {
-        ProviderID.allCases.compactMap { id in
+        order.compactMap { id in
             guard let snapshot = snapshots[id], snapshot.available else { return nil }
             return snapshot
         }
     }
 
-    /// Providers shown in the UI, in a stable order.
+    /// Providers shown in the UI, in the user's order.
     public var visible: [ProviderSnapshot] {
-        ProviderID.allCases.compactMap { id in
+        order.compactMap { id in
             guard enabled.contains(id), let snapshot = snapshots[id], snapshot.available else { return nil }
             return snapshot
         }
