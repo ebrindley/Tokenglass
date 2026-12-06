@@ -72,6 +72,9 @@ public struct UsageWindow: Sendable, Equatable, Identifiable {
     /// False for a limit on one model or surface: it is shown, but the provider's headline,
     /// colour, menu bar and notifications follow only the limits that cover everything.
     public var affectsProviderStatus: Bool
+    /// The start of the bar drawn in a lighter shade, as a share of the whole limit: the part of
+    /// Claude's weekly limit that Fable used, or all of Fable's own bar.
+    public var lighterPart: Double?
 
     public enum Display: Sendable, Equatable {
         /// Its own bar on the card.

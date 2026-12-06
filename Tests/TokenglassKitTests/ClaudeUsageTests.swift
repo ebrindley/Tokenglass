@@ -404,7 +404,7 @@ final class Output: @unchecked Sendable {
         let setup = try makeSetup(output: try fixture("claude-usage-stream", extension: "jsonl"))
         defer { cleanUp(setup) }
         let reading = try await setup.provider.fetch(interactive: false)
-        #expect(reading.windows.map(\.label) == ["This week", "Fable"])
+        #expect(reading.windows.map(\.label) == ["Weekly limit", "Fable"])
         #expect(reading.planName == "Claude Ultra")
     }
 

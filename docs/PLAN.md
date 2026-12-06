@@ -42,11 +42,11 @@ line is never guessed from limits. Show the plan's observed time only in the exp
 Layout (owner decision): every number is the share used, and bars fill toward the limit, as
 Claude, Cursor and most meters show it. The weekly limit is the bar and the card's headline
 number, with its reset as time left then day and time ("Resets in 6d 2h (Sat 4:59 PM PST)").
-Each card uses its vendor's names: Claude "This week" with a "Fable" bar under it (a
-model-specific limit never colours the card) and "Current session" as a line; Cursor "Cursor
-Models" and "Other Models"; Codex and agy "Weekly limit" bars (agy's named after its groups,
-"Gemini Models") with a "5h limit" line ("5h limit 13% used · resets in 11m (2:15 PM PST)") that
-still colours the card. Under the bars: Codex's available limit resets and credit balance,
+Claude, Codex and agy share "Weekly limit" bars (agy's named after its groups, "Gemini Models")
+with a "5h limit" line ("5h limit 13% used · resets in 11m (2:15 PM PST)") that still colours the
+card; Cursor keeps "Cursor Models" and "Other Models". Claude's "Fable" bar sits under its weekly
+bar, never colours the card, and is drawn light; Fable's share of the week (Fable can use up to
+50% of the weekly limit) is the light start of the weekly bar, as on Anthropic's page. Under the bars: Codex's available limit resets and credit balance,
 Claude's usage-credits spend and Cursor's on-demand spend, each only when reported. Show only
 windows the source reports (Codex Pro has no 5-hour window).
 

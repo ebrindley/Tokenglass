@@ -264,11 +264,15 @@ private struct WindowRow: View {
                     .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
             }
             GeometryReader { proxy in
+                let used = CGFloat(1 - (window.remaining ?? 1))
+                let lighter = min(CGFloat(window.lighterPart ?? 0), used)
                 ZStack(alignment: .leading) {
                     Capsule().fill(.quaternary)
-                    Capsule()
-                        .fill(barColor)
-                        .frame(width: proxy.size.width * CGFloat(1 - (window.remaining ?? 1)))
+                    HStack(spacing: 0) {
+                        Rectangle().fill(barColor.opacity(0.45)).frame(width: proxy.size.width * lighter)
+                        Rectangle().fill(barColor).frame(width: proxy.size.width * (used - lighter))
+                    }
+                    .clipShape(Capsule())
                 }
             }
             .frame(height: 6)
