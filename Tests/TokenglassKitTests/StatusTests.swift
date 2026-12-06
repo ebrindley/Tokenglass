@@ -35,6 +35,16 @@ import Testing
         #expect(StatusEvaluator.status(of: snapshot(remaining: [0.9], age: 901), now: now, policy: policy) == .stale)
     }
 
+    @Test func anOldOutReadingTurnsStale() {
+        let out = snapshot(remaining: [0.0], blocked: true, reached: true, age: 901)
+        #expect(StatusEvaluator.status(of: out, now: now, policy: policy) == .stale)
+    }
+
+    @Test func aFirstRefreshThatWasRateLimitedSaysSo() {
+        let s = ProviderSnapshot(provider: .cursor, available: true, observation: nil, lastError: .rateLimited(retryAfter: 60))
+        #expect(StatusEvaluator.status(of: s, now: now, policy: policy) == .error("Rate limited, retrying later"))
+    }
+
     @Test func signedOutKeepsReadingButShowsCommand() {
         let s = snapshot(remaining: [0.9], error: .signedOut(for: .claude, expired: true))
         #expect(StatusEvaluator.status(of: s, now: now, policy: policy) == .signedOut(command: "claude auth login", expired: true))
@@ -116,4 +126,3 @@ import Testing
         #expect(DurationText.reset(later, now: now, timeZone: zone, locale: locale) == "in 5d 15h (Fri, 12:00\u{202F}PM EST)")
     }
 }
-

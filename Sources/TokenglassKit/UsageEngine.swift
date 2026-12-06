@@ -35,6 +35,10 @@ public final class UsageEngine {
     @ObservationIgnored private var loop: Task<Void, Never>?
     /// Minimum gap between menu-open / wake refreshes.
     @ObservationIgnored public var burstCooldown: TimeInterval = 60
+    /// A reading younger than this is not read again when the menu opens or the Mac wakes.
+    @ObservationIgnored public var freshFor: TimeInterval = 120
+    /// Scheduled refreshes wait while the screen is locked; nobody can see the menu then.
+    @ObservationIgnored public var paused = false
     @ObservationIgnored private let clock: @Sendable () -> Date
 
     public init(providers: [any UsageProvider], policy: StatusPolicy = .default, enabled: Set<ProviderID>? = nil,
@@ -84,8 +88,8 @@ public final class UsageEngine {
         log.notice("engine started")
         loop = Task { [weak self] in
             while !Task.isCancelled {
-                self?.refreshDue()
-                try? await Task.sleep(for: .seconds(15))
+                if self?.paused == false { self?.refreshDue() }
+                try? await Task.sleep(for: .seconds(15), tolerance: .seconds(5))
             }
         }
     }
@@ -107,6 +111,10 @@ public final class UsageEngine {
     /// Menu open, wake and manual refreshes. Menu open and wake share a cooldown and still
     /// respect backoff; manual ignores both.
     public func refreshAll(reason: RefreshReason) {
+        // Waking while still locked waits for the unlock. Opening the menu proves the screen is
+        // unlocked, which recovers from a missed unlock notification.
+        if reason == .wake, paused { return }
+        if reason == .menuOpened || reason == .manual { paused = false }
         if reason != .scheduled { recheckInstallation() }
         let now = clock()
         switch reason {
@@ -117,13 +125,15 @@ public final class UsageEngine {
                 // A sign-in problem is usually fixed by the user meanwhile, so retry it too.
                 var signedOut = false
                 if case .signedOut = snapshots[id]?.lastError { signedOut = true }
+                let observed = snapshots[id]?.observation?.observedAt ?? .distantPast
+                if !signedOut, now.timeIntervalSince(observed) < freshFor { continue }
                 if (failures[id] ?? 0) == 0 || signedOut || (nextDue[id] ?? .distantPast) <= now {
                     refresh(id, interactive: false)
                 }
             }
         case .manual:
             lastBurst = now
-            for id in ProviderID.allCases where enabled.contains(id) { refresh(id, interactive: false) }
+            for id in ProviderID.allCases where enabled.contains(id) { refresh(id, interactive: false, forget: true) }
         case .scheduled:
             refreshDue()
         }
@@ -144,7 +154,9 @@ public final class UsageEngine {
     private func syncInstallation(_ id: ProviderID) -> Bool {
         guard let provider = providers[id], let before = snapshots[id] else { return false }
         let available = provider.isAvailable()
-        let desktopApp = provider.hasDesktopApp()
+        // The desktop app only matters while the command-line tool is missing; skipping the
+        // LaunchServices lookup otherwise keeps the 15-second tick cheap.
+        let desktopApp = available ? before.desktopApp : provider.hasDesktopApp()
         if before.desktopApp != desktopApp { snapshots[id]?.desktopApp = desktopApp }
         guard before.available != available else { return available }
         if available {
@@ -162,13 +174,14 @@ public final class UsageEngine {
         return available
     }
 
-    func refresh(_ id: ProviderID, interactive: Bool) {
+    func refresh(_ id: ProviderID, interactive: Bool, forget: Bool = false) {
         guard let provider = providers[id], !refreshing.contains(id) else { return }
         guard syncInstallation(id) else { return }
         refreshing.insert(id)
         snapshots[id]?.lastAttempt = clock()
         let started = generation[id, default: 0]
         Task { [weak self] in
+            if forget { await provider.forgetCachedDetails() }
             let result: Result<UsageReading, ProviderError>
             do throws(ProviderError) { result = .success(try await provider.fetch(interactive: interactive)) }
             catch { result = .failure(error) }

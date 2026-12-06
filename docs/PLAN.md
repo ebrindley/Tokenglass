@@ -93,9 +93,13 @@ Observation { providerID, planName?, observedAt, windows }
 ProviderState: ok | low | out | signedOut | noData | stale | error
 
 ## Refresh
-Every provider: 5 min + on menu open (60 s cooldown), configurable per provider. Wake and network
-change trigger one refresh. Coalesced single-flight per provider; exponential backoff to 30 min on
-errors; honour 429/Retry-After. Stale after 3 missed intervals.
+Every provider: 5 min + on menu open (60 s cooldown; a reading under 2 min old is not read
+again), configurable per provider. Scheduled refreshes pause while the screen is locked; unlock
+and wake trigger one refresh. Coalesced single-flight per provider; exponential backoff to 30 min
+on errors; honour 429/Retry-After. Stale after 3 missed intervals, even a reading that said "out".
+Cursor's plan name (`cursor-agent about`, a Node process) is read again only when the billing
+cycle or the included amount changes, on sign-out, or on a manual refresh. Codex's app-server is
+killed 2 s after SIGTERM if it ignores it; Cursor's calls have a 30 s total limit.
 
 ## UI
 - Menu bar (one template NSImage, monochrome): an hourglass whose top sand level follows the

@@ -50,6 +50,9 @@ private final class StubProvider: UsageProvider, @unchecked Sendable {
         set { lock.withLock { _gate = newValue } }
     }
     var fetches: Int { lock.withLock { _fetches } }
+    private var _forgets = 0
+    var forgets: Int { lock.withLock { _forgets } }
+    func forgetCachedDetails() async { lock.withLock { _forgets += 1 } }
 
     func isAvailable() -> Bool { installed }
     func hasDesktopApp() -> Bool { desktopApp }
@@ -168,5 +171,45 @@ private func settle(_ condition: @MainActor () -> Bool) async {
         engine.refreshDue()
         #expect(engine.snapshots[.cursor]?.available == false)
         #expect(engine.snapshots[.cursor]?.lastError == nil)
+    }
+}
+
+@MainActor @Suite struct EngineRefreshCostTests {
+    @Test func openingTheMenuSkipsAFreshReading() async {
+        let stub = StubProvider(.claude, result: .success(reading(.claude)))
+        let engine = UsageEngine(providers: [stub])
+        engine.burstCooldown = 0
+        engine.refreshAll(reason: .menuOpened)
+        await settle { engine.snapshots[.claude]?.observation != nil && engine.refreshing.isEmpty }
+        #expect(stub.fetches == 1)
+
+        engine.refreshAll(reason: .menuOpened)
+        #expect(stub.fetches == 1, "a reading seconds old is not read again")
+
+        engine.freshFor = 0
+        engine.refreshAll(reason: .menuOpened)
+        await settle { stub.fetches == 2 }
+        #expect(stub.fetches == 2)
+    }
+
+    @Test func manualRefreshDropsCachedDetails() async {
+        let stub = StubProvider(.claude, result: .success(reading(.claude)))
+        let engine = UsageEngine(providers: [stub])
+        engine.refreshAll(reason: .manual)
+        await settle { stub.fetches == 1 }
+        #expect(stub.forgets == 1)
+    }
+
+    @Test func lockedScreenWaitsForUnlockOrMenu() async {
+        let stub = StubProvider(.claude, result: .success(reading(.claude)))
+        let engine = UsageEngine(providers: [stub])
+        engine.paused = true
+        engine.refreshAll(reason: .wake)
+        #expect(stub.fetches == 0)
+
+        engine.refreshAll(reason: .menuOpened)
+        #expect(!engine.paused)
+        await settle { stub.fetches == 1 }
+        #expect(stub.fetches == 1)
     }
 }

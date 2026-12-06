@@ -181,3 +181,21 @@ func fixture(_ name: String, extension ext: String = "json") throws -> Data {
         #expect(AntigravityPlan.planName(stateValue: Data(outer).base64EncodedString()) == "Google AI Pro")
     }
 }
+
+@Suite struct RobustnessTests {
+    @Test func aCorruptLengthIsSkippedNotTrapped() {
+        // Field 1, length-delimited, with a length near UInt64.max.
+        let bytes: [UInt8] = [0x0A] + Array(repeating: 0xFF, count: 9) + [0x01]
+        #expect(Protobuf.firstBytes(Data(bytes), field: 1) == nil)
+    }
+
+    @Test func cursorPlanKeyFollowsTheCycleAndIncludedAmount() {
+        func key(_ end: String, _ included: Int) -> String? {
+            CursorDecoder.planKey(usageJSON: Data(#"{"billingCycleEnd":"\#(end)","planUsage":{"includedSpend":\#(included)}}"#.utf8))
+        }
+        #expect(key("1", 2000) == key("1", 2000))
+        #expect(key("1", 2000) != key("2", 2000), "a new cycle reads the plan again")
+        #expect(key("1", 2000) != key("1", 7000), "an upgrade reads the plan again")
+        #expect(CursorDecoder.planKey(usageJSON: Data("{}".utf8)) == nil)
+    }
+}

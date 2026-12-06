@@ -25,8 +25,12 @@ enum JSONLineRPC {
         do { try process.run() } catch { throw RPCError.launchFailed }
         defer { stop(process, stdin) }
 
+        // A child that exits before reading would otherwise raise SIGPIPE and end Tokenglass.
+        // Set on this pipe only: ignoring SIGPIPE process-wide would pass on to the child.
+        let input = stdin.fileHandleForWriting
+        _ = fcntl(input.fileDescriptor, F_SETNOSIGPIPE, 1)
         let payload = requests.joined(separator: "\n") + "\n"
-        stdin.fileHandleForWriting.write(Data(payload.utf8))
+        do { try input.write(contentsOf: Data(payload.utf8)) } catch { throw RPCError.closedEarly }
 
         let reader = stdout.fileHandleForReading
         return try await withThrowingTaskGroup(of: [Int: Data].self) { group in
@@ -60,9 +64,19 @@ enum JSONLineRPC {
         }
     }
 
+    /// How long the child has to exit after SIGTERM before it is killed.
+    static let killDelay: TimeInterval = 2
+
+    /// SIGTERM, then SIGKILL if the child is still running: one that ignores SIGTERM would keep
+    /// stdout open, and the reader, and so the refresh, would never finish.
     private static func stop(_ process: Process, _ stdin: Pipe) {
         try? stdin.fileHandleForWriting.close()
-        if process.isRunning { process.terminate() }
+        guard process.isRunning else { return }
+        process.terminate()
+        nonisolated(unsafe) let child = process
+        DispatchQueue.global().asyncAfter(deadline: .now() + killDelay) {
+            if child.isRunning { kill(child.processIdentifier, SIGKILL) }
+        }
     }
 
     /// The `result` member of a response, re-encoded for a typed decoder.

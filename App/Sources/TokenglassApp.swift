@@ -47,6 +47,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
+        // Locking pauses scheduled refreshes; unlocking reads anything that went out of date.
+        let distributed = DistributedNotificationCenter.default()
+        distributed.addObserver(forName: .init("com.apple.screenIsLocked"), object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.engine.paused = true }
+        }
+        distributed.addObserver(forName: .init("com.apple.screenIsUnlocked"), object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.engine.paused = false
+                self?.engine.refreshAll(reason: .wake)
+            }
+        }
+
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.engine.refreshAll(reason: .wake)
