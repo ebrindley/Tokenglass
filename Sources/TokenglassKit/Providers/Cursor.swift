@@ -30,17 +30,33 @@ public struct CursorProvider: UsageProvider {
             .first { $0.resolvingSymlinksInPath().path.contains("cursor-agent") }
     }
 
+    /// The plan name from the CLI's supported `about` output. Only this subcommand is ever run:
+    /// anything else the CLI does not recognise can turn into a paid model request.
+    func cliPlanName() async -> String? {
+        // The usage call signs in with the Keychain, so `about` must too: an API key in the
+        // environment would describe a different account.
+        var environment = CodexLocator.environment(home: home)
+        environment["CURSOR_API_KEY"] = nil
+        guard let cli = executable(),
+              let result = await ProcessRunner.runAsync(
+                executable: cli, arguments: ["about", "--format", "json"],
+                environment: environment, timeout: 15),
+              result.status == 0 else { return nil }
+        return CursorDecoder.planName(aboutJSON: result.output)
+    }
+
     public func fetch(interactive: Bool) async throws(ProviderError) -> UsageReading {
         let token = try await accessToken(interactive: interactive)
+        async let cliPlan = cliPlanName()
         async let usage = call("aiserver.v1.DashboardService/GetCurrentPeriodUsage", token: token)
-        async let plan = call("aiserver.v1.DashboardService/GetPlanInfo", token: token)
         let usageData: Data
         do { usageData = try await usage } catch {
             let failure = error as? ProviderError ?? .failed("Could not reach Cursor")
             if case .signedOut = failure { await tokens.clear() }
             throw failure
         }
-        let planData = try? await plan
+        let cliName = await cliPlan
+        let planData = cliName == nil ? try? await call("aiserver.v1.DashboardService/GetPlanInfo", token: token) : nil
         // The per-model breakdown is extra detail; the card still works without it.
         var modelsData: Data?
         if let cycle = CursorDecoder.billingCycle(usageJSON: usageData) {
@@ -48,7 +64,8 @@ public struct CursorProvider: UsageProvider {
             modelsData = try? await call("aiserver.v1.DashboardService/GetAggregatedUsageEvents", token: token, body: body)
         }
         do {
-            return try CursorDecoder.observation(usageJSON: usageData, planJSON: planData, modelsJSON: modelsData, now: Date())
+            return try CursorDecoder.observation(usageJSON: usageData, planJSON: planData, modelsJSON: modelsData,
+                                                 cliPlanName: cliName, now: Date())
         } catch {
             throw .failed("Unexpected Cursor response")
         }
@@ -143,7 +160,8 @@ actor CursorTokenCache {
 }
 
 public enum CursorDecoder {
-    public static func observation(usageJSON: Data, planJSON: Data?, modelsJSON: Data? = nil, now: Date) throws -> UsageReading {
+    public static func observation(usageJSON: Data, planJSON: Data?, modelsJSON: Data? = nil,
+                                   cliPlanName: String? = nil, now: Date) throws -> UsageReading {
         guard let root = try JSONSerialization.jsonObject(with: usageJSON) as? [String: Any] else {
             throw CocoaError(.coderReadCorrupt)
         }
@@ -155,18 +173,16 @@ public enum CursorDecoder {
         let models = modelCosts(modelsJSON, cursorModels: cursorModels)
         let own = models.filter(\.isCursorModel), other = models.filter { !$0.isCursorModel }
 
+        // These are pools of included usage. A full pool shows 0% left (orange); Cursor keeps
+        // working, billing on-demand or slowing down, so it is never reported as blocking.
+        func pool(_ id: String, _ label: String, _ used: Double) -> UsageWindow {
+            .fromUsedPercent(id: id, label: label, usedPercent: used, resetsAt: reset,
+                             detail: used >= 100 ? [includedUsedUp] : [])
+        }
         var windows: [UsageWindow] = []
-        if let auto = percent("autoPercentUsed") {
-            windows.append(.fromUsedPercent(id: "auto", label: "Cursor models", usedPercent: auto, resetsAt: reset,
-                                            limitReached: auto >= 100))
-        }
-        if let api = percent("apiPercentUsed") {
-            windows.append(.fromUsedPercent(id: "api", label: "Other models", usedPercent: api, resetsAt: reset,
-                                            limitReached: api >= 100))
-        }
-        if windows.isEmpty, let total = percent("totalPercentUsed") {
-            windows.append(.fromUsedPercent(id: "total", label: "Monthly", usedPercent: total, resetsAt: reset, limitReached: total >= 100))
-        }
+        if let auto = percent("autoPercentUsed") { windows.append(pool("auto", "Cursor models", auto)) }
+        if let api = percent("apiPercentUsed") { windows.append(pool("api", "Other models", api)) }
+        if windows.isEmpty, let total = percent("totalPercentUsed") { windows.append(pool("total", "Monthly", total)) }
 
         var notes: [String] = []
         for (title, list) in [("Cursor models", own), ("Other models", other)] where !list.isEmpty {
@@ -179,7 +195,44 @@ public enum CursorDecoder {
             notes.append("This cycle: \(dollars(spent)) used, \(dollars(included)) included"
                          + (bonus > 0 ? ", the rest covered by Cursor's bonus usage" : ""))
         }
-        return UsageReading(provider: .cursor, planName: planName(planJSON: planJSON), observedAt: now, windows: windows, notes: notes)
+        // Shown under the last bar so it is visible without opening More.
+        if let onDemand = onDemandLine(root["spendLimitUsage"]) {
+            if windows.isEmpty { notes.insert(onDemand, at: 0) } else { windows[windows.count - 1].detail.append(onDemand) }
+        }
+        return UsageReading(provider: .cursor, planName: cliPlanName ?? planName(planJSON: planJSON), observedAt: now,
+                            windows: windows, notes: notes)
+    }
+
+    /// What the notification and card say when a pool is full but Cursor is not blocked.
+    public static let includedUsedUp = "Included usage used up"
+
+    /// "On-demand: $40.36 of $50.00 left" from the spending limit, when the limit and the amount
+    /// left are both reported. Enterprise sends the cent values as quoted integers.
+    static func onDemandLine(_ value: Any?) -> String? {
+        guard let spend = value as? [String: Any], let type = spend["limitType"] as? String else { return nil }
+        let prefix: String
+        switch type {
+        case "user": prefix = "individual"
+        case "team": prefix = "pooled"
+        default: return nil
+        }
+        guard let limit = cents(spend[prefix + "Limit"]), let left = cents(spend[prefix + "Remaining"]) else { return nil }
+        return "On-demand: \(dollars(left)) of \(dollars(limit)) left"
+    }
+
+    /// Whole or fractional cents as a JSON number or a numeric string; booleans, NaN and
+    /// infinities are rejected.
+    static func cents(_ value: Any?) -> Double? {
+        let number: Double?
+        if let text = value as? String {
+            number = Double(text)
+        } else if let value = value as? NSNumber, CFGetTypeID(value) != CFBooleanGetTypeID() {
+            number = value.doubleValue
+        } else {
+            number = nil
+        }
+        guard let number, number.isFinite else { return nil }
+        return number
     }
 
     public struct ModelCost: Sendable, Equatable {
@@ -242,6 +295,15 @@ public enum CursorDecoder {
               let root = try? JSONSerialization.jsonObject(with: planJSON) as? [String: Any],
               let info = root["planInfo"] as? [String: Any],
               let name = info["planName"] as? String, !name.isEmpty else { return nil }
+        return name.lowercased().hasPrefix("cursor") ? name : "Cursor \(name)"
+    }
+
+    /// `subscriptionTier` ("Pro") from `cursor-agent about --format json`; the account's email
+    /// is in the same output and is never read.
+    static func planName(aboutJSON: Data) -> String? {
+        guard let root = try? JSONSerialization.jsonObject(with: aboutJSON) as? [String: Any],
+              let name = root["subscriptionTier"] as? String, !name.isEmpty,
+              name.lowercased() != "unknown" else { return nil }
         return name.lowercased().hasPrefix("cursor") ? name : "Cursor \(name)"
     }
 

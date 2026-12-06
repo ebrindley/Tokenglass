@@ -13,7 +13,7 @@ Tokenglass only reads. It installs nothing into the tools it watches.
 | Claude | `claude -p /usage` (Claude Code's own command, run with `--safe-mode`; Tokenglass never reads Claude's sign-in) | `~/.claude.json` |
 | Codex | `codex app-server` (`account/read`, `account/rateLimits/read`) | same call |
 | Antigravity | `agy usage --json` (the agy CLI's own sign-in) | user status Antigravity caches in its settings database |
-| Cursor | Cursor's dashboard service, signed in with the Cursor CLI's Keychain items | same service |
+| Cursor | Cursor's dashboard service, signed in with the Cursor CLI's Keychain items | `cursor-agent about`, else the same service |
 
 Claude Code's `/usage` text and Cursor's calls are not stable interfaces and may change.
 Tokenglass reads the `/usage` text strictly: a line it does not understand fails the reading.
