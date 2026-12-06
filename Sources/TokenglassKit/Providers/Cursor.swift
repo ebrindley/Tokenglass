@@ -33,10 +33,14 @@ public struct CursorProvider: UsageProvider {
     /// The plan name from the CLI's supported `about` output. Only this subcommand is ever run:
     /// anything else the CLI does not recognise can turn into a paid model request.
     func cliPlanName() async -> String? {
+        // The usage call signs in with the Keychain, so `about` must too: an API key in the
+        // environment would describe a different account.
+        var environment = CodexLocator.environment(home: home)
+        environment["CURSOR_API_KEY"] = nil
         guard let cli = executable(),
               let result = await ProcessRunner.runAsync(
                 executable: cli, arguments: ["about", "--format", "json"],
-                environment: CodexLocator.environment(home: home), timeout: 15),
+                environment: environment, timeout: 15),
               result.status == 0 else { return nil }
         return CursorDecoder.planName(aboutJSON: result.output)
     }
@@ -216,9 +220,19 @@ public enum CursorDecoder {
         return "On-demand: \(dollars(left)) of \(dollars(limit)) left"
     }
 
+    /// Whole or fractional cents as a JSON number or a numeric string; booleans, NaN and
+    /// infinities are rejected.
     static func cents(_ value: Any?) -> Double? {
-        if let text = value as? String { return Double(text) }
-        return (value as? NSNumber)?.doubleValue
+        let number: Double?
+        if let text = value as? String {
+            number = text.allSatisfy { $0.isASCII && ($0.isNumber || $0 == "." || $0 == "-") } ? Double(text) : nil
+        } else if let value = value as? NSNumber, CFGetTypeID(value) != CFBooleanGetTypeID() {
+            number = value.doubleValue
+        } else {
+            number = nil
+        }
+        guard let number, number.isFinite else { return nil }
+        return number
     }
 
     public struct ModelCost: Sendable, Equatable {
@@ -288,7 +302,8 @@ public enum CursorDecoder {
     /// is in the same output and is never read.
     static func planName(aboutJSON: Data) -> String? {
         guard let root = try? JSONSerialization.jsonObject(with: aboutJSON) as? [String: Any],
-              let name = root["subscriptionTier"] as? String, !name.isEmpty else { return nil }
+              let name = root["subscriptionTier"] as? String, !name.isEmpty,
+              name.lowercased() != "unknown" else { return nil }
         return name.lowercased().hasPrefix("cursor") ? name : "Cursor \(name)"
     }
 

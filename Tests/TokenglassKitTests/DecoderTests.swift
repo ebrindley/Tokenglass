@@ -104,6 +104,8 @@ func fixture(_ name: String) throws -> Data {
         #"{"limitType":"user","individualLimit":5000}"#,
         #"{"limitType":"team","individualLimit":5000,"individualRemaining":4000}"#,
         #"{"limitType":"user","individualLimit":"lots","individualRemaining":"4036"}"#,
+        #"{"limitType":"user","individualLimit":"NaN","individualRemaining":"4036"}"#,
+        #"{"limitType":"user","individualLimit":true,"individualRemaining":4036}"#,
         #"[]"#,
     ])
     func noOnDemandLineWithoutLimitAndRemaining(spend: String) throws {
@@ -116,6 +118,7 @@ func fixture(_ name: String) throws -> Data {
         let about = Data(#"{"cliVersion":"1","subscriptionTier":"Pro","userEmail":"user@example.invalid"}"#.utf8)
         #expect(CursorDecoder.planName(aboutJSON: about) == "Cursor Pro")
         #expect(CursorDecoder.planName(aboutJSON: Data(#"{"subscriptionTier":""}"#.utf8)) == nil)
+        #expect(CursorDecoder.planName(aboutJSON: Data(#"{"subscriptionTier":"Unknown"}"#.utf8)) == nil)
         #expect(CursorDecoder.planName(aboutJSON: Data("not json".utf8)) == nil)
         let obs = try CursorDecoder.observation(usageJSON: fixture("cursor-usage"), planJSON: fixture("cursor-plan"),
                                                 cliPlanName: "Cursor Ultra", now: Date())
