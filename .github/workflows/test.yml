@@ -50,5 +50,5 @@ jobs:
         run: |
           xcodegen generate
           xcodebuild -project Tokenglass.xcodeproj -scheme Tokenglass -configuration Release \
-            -derivedDataPath "$RUNNER_TEMP/dd" build \
+            -destination 'generic/platform=macOS' -derivedDataPath "$RUNNER_TEMP/dd" build \
             CODE_SIGN_IDENTITY=- OTHER_CODE_SIGN_FLAGS= DEVELOPMENT_TEAM=
