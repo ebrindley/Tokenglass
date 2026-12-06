@@ -1,7 +1,7 @@
 import AppKit
 import TokenglassKit
 
-/// Developer aid: `Tokenglass --render-icons <dir>` writes PNGs of every icon state and exits.
+/// Developer aid: `Tokenglass --render-icons <dir>` writes PNGs of every menu bar icon state and exits.
 enum IconPreview {
     @MainActor
     static func runIfRequested() {
@@ -22,15 +22,6 @@ enum IconPreview {
             write(image, scale: 6, background: NSColor(white: 0.93, alpha: 1), to: directory.appendingPathComponent("menu-\(name).png"))
         }
 
-        // App icon set: icon_<points>x<points>[@2x].png, drawn from the 512 pt artwork.
-        let appIcon = HourglassIcons.appIconImage()
-        for points in [16, 32, 128, 256, 512] {
-            for scale in [1, 2] {
-                let suffix = scale == 2 ? "@2x" : ""
-                write(appIcon, scale: CGFloat(points * scale) / 512, background: nil,
-                      to: directory.appendingPathComponent("icon_\(points)x\(points)\(suffix).png"))
-            }
-        }
         exit(0)
     }
 

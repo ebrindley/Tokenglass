@@ -197,8 +197,8 @@ command providers, 95% critical state, per-window thresholds, local-log cost est
   brushed-gold caps on a midnight-blue tile; its sand is flat coins carrying the Claude, Gemini
   and OpenAI marks (Claude terracotta, Gemini blue, OpenAI black), a Claude coin falling through
   the neck. Source: `design/AppIcon.svg`. Build the `AppIcon` set (16 to 1024 px, 1x and 2x)
-  from it, tuning the 16 and 32 px sizes for a clear hourglass silhouette, and replace the
-  code-drawn `HourglassIcons.appIconImage`. The vendors' brand guidelines generally do not allow
+  from it, tuning the 16 and 32 px sizes for a clear hourglass silhouette (those use the simpler
+  `design/AppIcon-small.svg`). Regenerate the PNGs with `swift scripts/render-app-icon.swift`. The vendors' brand guidelines generally do not allow
   their marks in another product's icon; if one objects, ship the same design with plain coins.
   The name stays Tokenglass.
 - Provider order (owner decision): user-configurable. Settings > Providers becomes one list that
