@@ -42,6 +42,8 @@ struct SettingsView: View {
     @AppStorage(Prefs.autoUpdate) private var autoUpdate = true
     private var updates = AppUpdates.shared
 
+    init(engine: UsageEngine) { self.engine = engine }
+
     var body: some View {
         Form {
             Section("Usage") {
