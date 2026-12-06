@@ -1,67 +1,26 @@
 #!/bin/zsh
-# Builds, signs, notarizes and publishes a release: scripts/release.sh 0.2.0
-#
-# Needs, once per Mac:
-#   - a "Developer ID Application" certificate in the login Keychain
-#   - notary credentials: xcrun notarytool store-credentials tokenglass-notary
-#   - Sparkle's signing key in the Keychain (generate_keys); back it up, a lost key
-#     means installed copies can no longer verify updates
-#   - gh signed in
+# Tags main for a release: scripts/release.sh 0.2.0
+# Pushing the tag starts the Release workflow, which waits for approval before signing.
+# See docs/RELEASING.md.
 set -euo pipefail
 
-version=${1:?usage: scripts/release.sh <version>}
+version=${1:?usage: scripts/release.sh <version, such as 0.2.0>}
+[[ $version =~ '^[0-9]+\.[0-9]+\.[0-9]+$' ]] || { echo "Versions look like 1.2.3." >&2; exit 1; }
 tag="v$version"
-repo=ebrindley/Tokenglass
-notary_profile=tokenglass-notary
-root=${0:A:h:h}
-cd "$root"
+cd "${0:A:h:h}"
 
+git fetch --quiet --tags origin main
+[[ $(git rev-parse --abbrev-ref HEAD) == main ]] || { echo "Switch to main first." >&2; exit 1; }
 [[ -z "$(git status --porcelain)" ]] || { echo "Commit or set aside changes first." >&2; exit 1; }
-git rev-parse -q --verify "refs/tags/$tag" >/dev/null && { echo "$tag already exists." >&2; exit 1; }
+[[ $(git rev-parse HEAD) == $(git rev-parse origin/main) ]] || { echo "main differs from origin/main; pull or push first." >&2; exit 1; }
+if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then echo "$tag already exists." >&2; exit 1; fi
 
-identity=$(security find-identity -v -p codesigning | grep -o '"Developer ID Application: [^"]*"' | head -1 | tr -d '"')
-[[ -n "$identity" ]] || { echo "No Developer ID Application certificate found." >&2; exit 1; }
-team=${identity##*\(}; team=${team%\)}
-build_number=$(git rev-list --count HEAD)
+latest=$(git tag --list 'v*' --sort=-v:refname | head -1)
+if [[ -n $latest && $(printf '%s\n%s\n' "${latest#v}" "$version" | sort -V | tail -1) != "$version" ]]; then
+  echo "$version is not newer than $latest." >&2
+  exit 1
+fi
 
-work=$(mktemp -d "/tmp/tokenglass-release.XXXXXX")
-echo "Working in $work"
-
-xcodegen generate
-xcodebuild -project Tokenglass.xcodeproj -scheme Tokenglass -configuration Release \
-    -derivedDataPath build/DerivedData -archivePath "$work/Tokenglass.xcarchive" archive \
-    MARKETING_VERSION="$version" CURRENT_PROJECT_VERSION="$build_number" DEVELOPMENT_TEAM="$team"
-
-cat > "$work/export.plist" <<EOF
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-  <key>method</key><string>developer-id</string>
-  <key>signingStyle</key><string>manual</string>
-  <key>signingCertificate</key><string>Developer ID Application</string>
-  <key>teamID</key><string>$team</string>
-</dict></plist>
-EOF
-xcodebuild -exportArchive -archivePath "$work/Tokenglass.xcarchive" \
-    -exportOptionsPlist "$work/export.plist" -exportPath "$work/export"
-
-app="$work/export/Tokenglass.app"
-codesign --verify --deep --strict "$app"
-
-ditto -c -k --keepParent "$app" "$work/notarize.zip"
-xcrun notarytool submit "$work/notarize.zip" --keychain-profile "$notary_profile" --wait
-xcrun stapler staple "$app"
-spctl --assess --type execute "$app"
-
-mkdir "$work/dist"
-zip="$work/dist/Tokenglass-$version.zip"
-ditto -c -k --keepParent "$app" "$zip"
-
-sparkle_bin=build/DerivedData/SourcePackages/artifacts/sparkle/Sparkle/bin
-"$sparkle_bin/generate_appcast" --download-url-prefix "https://github.com/$repo/releases/download/$tag/" "$work/dist"
-
-git tag "$tag"
+git tag -a "$tag" -m "Tokenglass $version"
 git push origin "$tag"
-gh release create "$tag" "$zip" "$work/dist/appcast.xml" --repo "$repo" --title "Tokenglass $version" --generate-notes
-
-echo "Published $tag. Build files are in $work"
+echo "Pushed $tag. Approve the sign job at https://github.com/ebrindley/Tokenglass/actions"

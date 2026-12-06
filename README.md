@@ -42,11 +42,8 @@ only path that can show a macOS prompt.
 
 ## Release
 
-`scripts/release.sh <version>` archives a Release build, signs it with the Developer ID
-certificate, notarizes and staples it, writes the Sparkle appcast and publishes both as a
-GitHub release. The app checks
-`https://github.com/ebrindley/Tokenglass/releases/latest/download/appcast.xml`.
-The script's header lists the one-time setup.
+Push a `v*` tag (`scripts/release.sh <version>`) and approve the signing job in
+GitHub Actions. See [docs/RELEASING.md](docs/RELEASING.md).
 
 ## Contributing
 
