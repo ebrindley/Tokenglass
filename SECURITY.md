@@ -16,15 +16,17 @@ It never asks for a password or key, and it stores nothing of its own.
 
 | Provider | What it reads | Where the token goes |
 |---|---|---|
-| Claude | Claude Code's Keychain item | `api.anthropic.com` only |
+| Claude | nothing directly; runs `claude -p /usage --safe-mode` | Claude Code talks to Anthropic itself |
 | Codex | nothing directly; runs `codex app-server` | the Codex CLI talks to OpenAI itself |
 | Antigravity | nothing directly; runs `agy usage --json` | the agy CLI talks to Google itself |
 | Cursor | the Cursor CLI's Keychain items | `api2.cursor.sh` only |
 
-Tokens are held in memory only. Tokenglass never refreshes Claude's token (Claude
-Code's refresh tokens are single-use, so a refresh would sign Claude Code out),
-never writes to the providers' files or Keychain items, and never logs a token or
-a response body.
+Tokens are held in memory only. Tokenglass never reads Claude's sign-in and never
+refreshes it: Claude Code owns both, and its refresh tokens are single-use, so a refresh
+by anyone else would sign Claude Code out. Tokenglass runs `/usage` with a minimal
+environment (no API keys or config overrides) in an empty temporary directory, and stays
+out of Claude Code's way around its own renewal. It never writes to the providers' files
+or Keychain items, and never logs a token or a response body.
 
 ## Updates
 

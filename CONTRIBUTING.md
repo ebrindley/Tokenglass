@@ -13,7 +13,7 @@ Report bugs and request features through
 Never paste tokens, API keys, Keychain contents or files from `~/.claude`,
 `~/.codex` or `~/.cursor`. Redact private paths and email addresses.
 
-Claude's usage endpoint and Cursor's dashboard calls are not public APIs. When a
+Claude Code's `/usage` text and Cursor's dashboard calls are not stable interfaces. When a
 provider changes them, a card can break until Tokenglass is updated.
 
 ## Pull requests are not accepted

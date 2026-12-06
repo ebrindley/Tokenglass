@@ -39,36 +39,11 @@ func fixture(_ name: String) throws -> Data {
 }
 
 @Suite struct ClaudeDecoderTests {
-    @Test func usageWindowsInOrderWithMicrosecondDates() throws {
-        let obs = try ClaudeDecoder.observation(usageJSON: fixture("claude-usage"), planName: "Claude Ultra", now: Date())
-        #expect(obs.windows.map(\.label) == ["5-hour", "Weekly", "Weekly Sonnet"])
-        #expect(obs.windows[0].remaining == 0.88)
-        #expect(obs.windows[0].resetsAt == ISO8601DateFormatter().date(from: "2026-12-05T23:00:00Z"))
-        #expect(obs.mostConstrained?.id == "seven_day")
-    }
-
-    @Test func fullWindowIsLimitReached() throws {
-        let json = Data(#"{"five_hour":{"utilization":100.0,"resets_at":"2026-12-05T23:00:00+00:00"}}"#.utf8)
-        let obs = try ClaudeDecoder.observation(usageJSON: json, planName: nil, now: Date())
-        #expect(obs.windows.first?.limitReached == true)
-    }
-
     @Test func planFromProfile() throws {
         #expect(ClaudeDecoder.planName(profileJSON: try fixture("claude-profile")) == "Claude Ultra")
         let fallback = Data(#"{"oauthAccount":{"organizationType":"claude_max"}}"#.utf8)
         #expect(ClaudeDecoder.planName(profileJSON: fallback) == "Claude Max")
         #expect(ClaudeDecoder.planName(profileJSON: Data("{}".utf8)) == nil)
-    }
-}
-
-@Suite struct ClaudeLimitsTests {
-    @Test func limitsListGivesOverallAndFableBars() throws {
-        let obs = try ClaudeDecoder.observation(usageJSON: fixture("claude-limits"), planName: nil, now: Date())
-        #expect(obs.windows.map(\.label) == ["Weekly, all models", "Weekly, Fable"])
-        #expect(abs((obs.windows[1].remaining ?? 0) - 0.933) < 0.001)
-        #expect(obs.notes == ["This week: Claude Code 17% · Chats 0%",
-                              "Fable can use up to 50% of the weekly limit (4% used so far)",
-                              "Extra usage: off"])
     }
 }
 
