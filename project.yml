@@ -7,9 +7,6 @@ options:
 packages:
   TokenglassKit:
     path: .
-  Sparkle:
-    url: https://github.com/sparkle-project/Sparkle
-    exactVersion: 2.10.1  # keep in step with SPARKLE_VERSION in release.yml
 settings:
   base:
     SWIFT_VERSION: "6.0"
@@ -35,7 +32,8 @@ targets:
     dependencies:
       - package: TokenglassKit
         product: TokenglassKit
-      - package: Sparkle
+      - package: TokenglassKit
+        product: TokenglassUpdater
     info:
       path: App/Info.plist
       properties:
@@ -43,9 +41,6 @@ targets:
         CFBundleDisplayName: Tokenglass
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
-        SUFeedURL: https://github.com/ebrindley/Tokenglass/releases/latest/download/appcast.xml
-        SUPublicEDKey: "jgMmnFS+VojF/4wSJxn51bUqZK9IM7wA4uCzwaq6cSA="  # gitleaks:allow (public update key)
-        SUEnableAutomaticChecks: true
         LSUIElement: true
         LSMinimumSystemVersion: "15.0"
         NSHumanReadableCopyright: ""

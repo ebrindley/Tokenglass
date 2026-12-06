@@ -34,10 +34,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ProcessInfo.processInfo.disableAutomaticTermination("Tokenglass watches usage from the menu bar")
         Prefs.registerDefaults()
         Prefs.apply(to: engine)
-        _ = AppUpdater.shared
         statusItem = StatusItemController(engine: engine)
         notifier = Notifier(engine: engine)
         engine.start()
+        AppUpdates.shared.start()
 
         NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -48,7 +48,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.engine.refreshAll(reason: .wake) }
+            MainActor.assumeIsolated {
+                self?.engine.refreshAll(reason: .wake)
+                AppUpdates.shared.checkIfDue()
+            }
         }
     }
 

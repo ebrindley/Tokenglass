@@ -20,6 +20,9 @@ everything configurable with sensible defaults; easy to add providers.
 - One refresh default for every provider: 5 min + on menu open.
 - Card layout: product name as the title, plan name underneath, for every provider.
 - No VoiceOver state announcements; the status item gets a fixed accessibility label only.
+- Updates come straight from GitHub Releases through the in-app updater (the
+  `TokenglassUpdater` module, modelled on Agent Guard's), not Sparkle or any other update
+  framework. Releases are built, signed and notarized in GitHub Actions.
 - Cursor CLI and app are frozen on the last Cursor-branded releases (auto-update off).
 - Provider logos are used to identify each provider (common practice): Claude orange starburst,
   OpenAI blossom for Codex, Gemini sparkle for Antigravity, Cursor cube for Cursor.
@@ -146,3 +149,7 @@ command providers, 95% critical state, per-window thresholds, local-log cost est
 - Icons (owner decision): the menu bar shows the tightest provider's logo and its percent left
   (orange when low, red with the reset countdown when out). The Dock icon was removed; the app
   is menu-bar only, with a static hourglass as its Finder icon.
+- Updates (owner decision, 2026-12-06): the app updates itself from GitHub Releases, checking at
+  launch and about daily, and installs automatically unless that setting is off. A release is
+  installed only after its SHA-256, contents, bundle ID, version and Developer ID signature (team
+  8W35935J3G) all check out. Sparkle was tried first and removed; do not reintroduce it.

@@ -26,11 +26,5 @@
 	<true/>
 	<key>NSHumanReadableCopyright</key>
 	<string></string>
-	<key>SUEnableAutomaticChecks</key>
-	<true/>
-	<key>SUFeedURL</key>
-	<string>https://github.com/ebrindley/Tokenglass/releases/latest/download/appcast.xml</string>
-	<key>SUPublicEDKey</key>
-	<string>jgMmnFS+VojF/4wSJxn51bUqZK9IM7wA4uCzwaq6cSA=</string>
 </dict>
 </plist>

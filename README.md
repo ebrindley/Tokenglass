@@ -21,8 +21,9 @@ Claude's usage endpoint and Cursor's calls are not public APIs and may change.
 
 Download the latest `Tokenglass-<version>.zip` from
 [Releases](https://github.com/ebrindley/Tokenglass/releases), unzip it and move Tokenglass to
-Applications. Releases are signed with a Developer ID and notarized, and the app updates
-itself through Sparkle (Settings, Updates).
+Applications. Releases are signed with a Developer ID and notarized. The app updates itself
+from GitHub Releases, installing new versions automatically unless you turn that off in
+Settings, Updates.
 
 ## Build
 

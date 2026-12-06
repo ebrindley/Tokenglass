@@ -20,6 +20,7 @@ struct UsagePanel: View {
                     }
                 }
                 Divider()
+                UpdateLine()
                 HStack {
                     SettingsButton()
                     Spacer()
@@ -30,6 +31,28 @@ struct UsagePanel: View {
             }
             .padding(14)
             .frame(width: 340)
+        }
+    }
+}
+
+/// "Update available" when automatic installs are off, and any install problem.
+private struct UpdateLine: View {
+    private var updates = AppUpdates.shared
+
+    var body: some View {
+        if updates.state == .installing {
+            Label("Installing version \(updates.available ?? "")…", systemImage: "arrow.down.circle")
+                .font(.callout).foregroundStyle(.secondary)
+        } else if let version = updates.available {
+            HStack {
+                Label("Update available: \(version)", systemImage: "arrow.down.circle")
+                Spacer()
+                Button("Install") { Task { await updates.install() } }
+            }
+            .font(.callout)
+        }
+        if case .failed(let message) = updates.state {
+            Text(message).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
         }
     }
 }

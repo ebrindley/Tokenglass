@@ -12,7 +12,7 @@ extension Prefs {
     static func registerDefaults() {
         UserDefaults.standard.register(defaults: [
             showPercent: true, refreshMinutes: 5, lowPercent: 20, notify: true,
-            hiddenProviders: [String](),
+            hiddenProviders: [String](), autoUpdate: true,
         ])
     }
 
@@ -38,7 +38,8 @@ struct SettingsView: View {
     @State private var hidden: Set<String> = Set(UserDefaults.standard.stringArray(forKey: Prefs.hiddenProviders) ?? [])
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var loginError: String?
-    @ObservedObject private var updater = AppUpdater.shared
+    @AppStorage(Prefs.autoUpdate) private var autoUpdate = true
+    private var updates = AppUpdates.shared
 
     var body: some View {
         Form {
@@ -75,9 +76,17 @@ struct SettingsView: View {
                 }
             }
             Section("Updates") {
-                if updater.isAvailable {
-                    Toggle("Check for updates automatically", isOn: $updater.automaticChecks)
-                    Button("Check Now") { updater.checkForUpdates() }
+                if updates.enabled {
+                    Toggle("Install updates automatically", isOn: $autoUpdate)
+                    HStack {
+                        Text(updates.summary).font(.caption).foregroundStyle(.secondary)
+                        Spacer()
+                        if updates.available != nil, !autoUpdate {
+                            Button("Install") { Task { await updates.install() } }
+                        }
+                        Button("Check Now") { Task { await updates.check(userInitiated: true) } }
+                            .disabled(updates.state == .checking || updates.state == .installing)
+                    }
                 } else {
                     Text("Updates are off in development builds.")
                         .font(.caption).foregroundStyle(.secondary)

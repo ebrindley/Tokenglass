@@ -22,9 +22,6 @@ concurrency:
 env:
   XCODEGEN_VERSION: 2.49.0
   XCODEGEN_SHA256: ae5598b33a19ad1e23e775d6648f97375c3529c970905f489358a21055b65e53
-  # Must match the exactVersion of Sparkle in project.yml.
-  SPARKLE_VERSION: 2.10.1
-  SPARKLE_SHA256: 1a856d2a9edb8e628de88121d7be04cf0e2167f8641650b78fca00b14244cf27
 
 defaults:
   run:
@@ -82,7 +79,7 @@ jobs:
           # Fail before the long jobs when the release already has its assets.
           version=${TAG#v}
           names=$(gh release view "$TAG" --repo "$REPO" --json assets --jq '.assets[].name' 2>/dev/null || true)
-          for name in "Tokenglass-$version.zip" appcast.xml; do
+          for name in "Tokenglass-$version.zip" "Tokenglass-$version.zip.sha256"; do
             if grep -qxF "$name" <<< "$names"; then
               echo "::error::Release $TAG already has $name. Delete it first to publish again."
               exit 1
@@ -119,7 +116,7 @@ jobs:
         env:
           VERSION: ${{ needs.verify.outputs.version }}
         run: |
-          # The build number Sparkle compares: commits on main only grow.
+          # Commits on main only grow, so build numbers do too.
           build_number=$(git rev-list --count HEAD)
           xcodegen generate
           xcodebuild -project Tokenglass.xcodeproj -scheme Tokenglass -configuration Release \
@@ -130,12 +127,6 @@ jobs:
           plist="$app/Contents/Info.plist"
           if [[ $(plutil -extract CFBundleShortVersionString raw -o - "$plist") != "$VERSION" ]]; then
             echo "::error::The built app's version is not $VERSION."
-            exit 1
-          fi
-          sparkle=$(plutil -extract CFBundleShortVersionString raw -o - \
-            "$app/Contents/Frameworks/Sparkle.framework/Resources/Info.plist")
-          if [[ $sparkle != "$SPARKLE_VERSION" ]]; then
-            echo "::error::The app embeds Sparkle $sparkle, but the workflow pins $SPARKLE_VERSION."
             exit 1
           fi
       # upload-artifact drops modes and links, so the app travels as a ditto archive.
@@ -178,7 +169,6 @@ jobs:
           NOTARY_KEY_BASE64: ${{ secrets.NOTARY_KEY_P8_BASE64 }}
           NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
           NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
-          SPARKLE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
         run: |
           missing=()
           [[ -n $P12_BASE64 ]] || missing+=(DEVELOPER_ID_P12_BASE64)
@@ -186,7 +176,6 @@ jobs:
           [[ -n $NOTARY_KEY_BASE64 ]] || missing+=(NOTARY_KEY_P8_BASE64)
           [[ -n $NOTARY_KEY_ID ]] || missing+=(NOTARY_KEY_ID)
           [[ -n $NOTARY_ISSUER_ID ]] || missing+=(NOTARY_ISSUER_ID)
-          [[ -n $SPARKLE_KEY ]] || missing+=(SPARKLE_ED_PRIVATE_KEY)
           if (( ${#missing[@]} )); then
             echo "::error::Missing secrets in the release environment: ${missing[*]}"
             exit 1
@@ -236,16 +225,8 @@ jobs:
 
       - name: Sign the app
         run: |
-          sign() { codesign --force --sign "$IDENTITY" --keychain "$KEYCHAIN" --options runtime --timestamp "$@"; }
-          # Sparkle's documented order, innermost first and without --deep:
-          # https://sparkle-project.org/documentation/sandboxing/#code-signing
-          sparkle="$APP/Contents/Frameworks/Sparkle.framework"
-          sign "$sparkle/Versions/B/XPCServices/Installer.xpc"
-          sign --preserve-metadata=entitlements "$sparkle/Versions/B/XPCServices/Downloader.xpc"
-          sign "$sparkle/Versions/B/Autoupdate"
-          sign "$sparkle/Versions/B/Updater.app"
-          sign "$sparkle"
-          sign "$APP"
+          # The app has no nested code; the check below fails if that changes.
+          codesign --force --sign "$IDENTITY" --keychain "$KEYCHAIN" --options runtime --timestamp "$APP"
           codesign --verify --strict --deep --verbose=2 "$APP"
           # Every executable in the bundle must now carry this team's signature.
           while IFS= read -r -d '' f; do
@@ -284,58 +265,29 @@ jobs:
           codesign --verify --strict --deep --verbose=2 "$APP"
           spctl -a -vv -t exec "$APP"
 
-      - name: Build the zip
+      - name: Build the zip and its checksum
         run: |
           out="$RUNNER_TEMP/out"
           rm -rf "$out" "$RUNNER_TEMP/check"
           mkdir -p "$out" "$RUNNER_TEMP/check"
           ditto -c -k --keepParent "$APP" "$out/Tokenglass-$VERSION.zip"
-          # The zip must unpack to an app that still verifies and carries its ticket.
+          # The in-app updater reads "<hash>  <file name>", with no folder in the name.
+          (cd "$out" && shasum -a 256 "Tokenglass-$VERSION.zip" > "Tokenglass-$VERSION.zip.sha256")
+          # The zip must unpack to exactly the app, which still verifies and carries its ticket.
           ditto -x -k "$out/Tokenglass-$VERSION.zip" "$RUNNER_TEMP/check"
+          if [[ $(ls -A "$RUNNER_TEMP/check") != Tokenglass.app ]]; then
+            echo "::error::The zip does not hold exactly Tokenglass.app."
+            exit 1
+          fi
           codesign --verify --strict --deep "$RUNNER_TEMP/check/Tokenglass.app"
           xcrun stapler validate "$RUNNER_TEMP/check/Tokenglass.app"
-
-      - name: Write the update feed
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          SPARKLE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
-        run: |
-          tools="$RUNNER_TEMP/sparkle"
-          mkdir -p "$tools"
-          curl -fsSL -o "$tools/sparkle.tar.xz" \
-            "https://github.com/sparkle-project/Sparkle/releases/download/$SPARKLE_VERSION/Sparkle-$SPARKLE_VERSION.tar.xz"
-          echo "$SPARKLE_SHA256  $tools/sparkle.tar.xz" | shasum -a 256 -c -
-          tar -xJf "$tools/sparkle.tar.xz" -C "$tools" ./bin
-          # Start from the latest release's feed so earlier versions stay listed.
-          if latest=$(gh release view --repo "$REPO" --json tagName --jq .tagName 2>/dev/null); then
-            gh release download "$latest" --repo "$REPO" --pattern appcast.xml --dir "$RUNNER_TEMP/out" ||
-              echo "Release $latest has no appcast.xml; starting a new feed."
-          fi
-          # The key goes in on stdin, so it never touches the disk.
-          log=$(printf '%s' "$SPARKLE_KEY" | "$tools/bin/generate_appcast" --ed-key-file - \
-            --download-url-prefix "https://github.com/$REPO/releases/download/$TAG/" \
-            --link "https://github.com/$REPO" "$RUNNER_TEMP/out" 2>&1)
-          echo "$log"
-          # A key that does not match SUPublicEDKey only warns and leaves the entry unsigned.
-          if grep -qi 'warning' <<< "$log"; then
-            echo "::error::generate_appcast warned; check that SPARKLE_ED_PRIVATE_KEY matches SUPublicEDKey."
-            exit 1
-          fi
-          item="//*[local-name()='item'][*[local-name()='shortVersionString']='$VERSION']"
-          signature=$(xmllint --xpath "string($item/*[local-name()='enclosure']/@*[local-name()='edSignature'])" \
-            "$RUNNER_TEMP/out/appcast.xml")
-          if [[ -z $signature ]]; then
-            echo "::error::appcast.xml has no signed entry for $VERSION."
-            exit 1
-          fi
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: signed-app
           path: |
             ${{ runner.temp }}/out/Tokenglass-${{ needs.verify.outputs.version }}.zip
-            ${{ runner.temp }}/out/appcast.xml
+            ${{ runner.temp }}/out/Tokenglass-${{ needs.verify.outputs.version }}.zip.sha256
           retention-days: 14
           if-no-files-found: error
           overwrite: true
@@ -377,7 +329,8 @@ jobs:
             exit 1
           fi
           cd "$RUNNER_TEMP/assets"
-          files=("Tokenglass-$VERSION.zip" appcast.xml)
+          shasum -a 256 -c "Tokenglass-$VERSION.zip.sha256"
+          files=("Tokenglass-$VERSION.zip" "Tokenglass-$VERSION.zip.sha256")
           if names=$(gh release view "$TAG" --repo "$REPO" --json assets --jq '.assets[].name' 2>/dev/null); then
             # No overwrite: an existing asset stops the job.
             for name in "${files[@]}"; do
