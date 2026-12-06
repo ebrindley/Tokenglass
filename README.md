@@ -15,13 +15,20 @@ Tokenglass only reads. It installs nothing into the tools it watches.
 | Antigravity | `agy usage --json` (the agy CLI's own sign-in) | user status Antigravity caches in its settings database |
 | Cursor | Cursor's dashboard service, signed in with the Cursor CLI's Keychain items | `cursor-agent about`, else the same service |
 
-Claude Code's `/usage` text and Cursor's calls are not stable interfaces and may change.
-Tokenglass reads the `/usage` text strictly: a line it does not understand fails the reading.
-`/usage` is a local command that costs nothing. If a run ever shows signs of reaching the model,
-Tokenglass stops running it until Claude Code or Tokenglass is updated, and the card says
-"Claude Code's /usage changed; update Tokenglass". If three runs in a row show neither a local
-answer nor a model request (a timeout, unreadable output, missing counters), it pauses for a day,
-since Claude Code may only have been offline. Around the time Claude Code renews its own sign-in
+Claude Code's `/usage` and Cursor's calls are not stable interfaces and may change.
+Tokenglass runs `/usage` with `--output-format stream-json`, which carries the structured usage
+report Anthropic documents for the Agent SDK (`SDKUsageReport`): each limit as Anthropic sends it,
+with exact reset times, and usage-credits spend when credits are on. A limit on one model, such as
+Fable, is shown under its bar and never makes the whole card low or out. A Claude Code that sends no
+report is read from the `/usage` text instead, strictly: a line it does not understand fails the reading.
+
+`/usage` is a local command that costs nothing. Tokenglass stops running it when it sees any sign of
+a model request (tokens, cost, time spent calling the API, a reply from a real model), until Claude
+Code or Tokenglass is updated, and the card says "Claude Code's /usage changed; update Tokenglass".
+If a future Claude Code sent `/usage` to the model, that first request would go out before
+Tokenglass could see it; the stop keeps it from repeating. Three runs within 24 hours that show
+neither a local answer nor a model request (a timeout, cut-off or unreadable output, missing
+counters) pause it for a day, since Claude Code may only have been offline. Around the time Claude Code renews its own sign-in
 (10 minutes before it expires until an hour after) Tokenglass does not run it and keeps the last reading.
 
 A provider is shown when the command-line tool Tokenglass reads through is installed:

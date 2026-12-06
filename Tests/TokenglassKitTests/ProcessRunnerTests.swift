@@ -17,6 +17,14 @@ import Testing
         #expect(result?.timedOut == false)
     }
 
+    @Test func outputPastTheCapIsMarkedCutOff() {
+        let script = "head -c 3000 /dev/zero"
+        let capped = ProcessRunner.run(executable: URL(fileURLWithPath: "/bin/sh"), arguments: ["-c", script], timeout: 5, maxOutput: 1000)
+        #expect(capped?.output.count == 1000)
+        #expect(capped?.truncated == true)
+        #expect(sh("printf hello", timeout: 5).result?.truncated == false)
+    }
+
     @Test func runsInTheGivenDirectory() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("runner-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

@@ -32,6 +32,8 @@ public struct ClaudeProvider: UsageProvider {
 
     static let pausedMessage = "Claude Code isn't answering /usage; trying again tomorrow"
 
+    static let unreadPlanMessage = "Claude Code couldn't read your plan usage"
+
     var profileFile: URL { home.appendingPathComponent(".claude.json") }
 
     public func isAvailable() -> Bool { CommandLineTool.find("claude", home: home) != nil }
@@ -55,15 +57,24 @@ public struct ClaudeProvider: UsageProvider {
             throw .failed("Could not start claude")
         }
 
-        let outcome = ClaudeUsageCommand.interpret(result.output)
+        let complete = result.status == 0 && !result.timedOut && !result.truncated
+        let outcome = ClaudeUsageCommand.interpret(result.output, complete: complete)
         switch outcome {
-        case .usage(let text, let expiresAt):
+        case .usage(let report, let text, let expiresAt):
             // Kept before parsing: a quota line this build cannot read must not let the next
             // refresh start Claude Code during its renewal.
             state.recordExpiry(expiresAt)
+            if ClaudeDecoder.signedOutText(text.components(separatedBy: .newlines)) { throw .signedOut(for: .claude) }
             let reading: UsageReading
             do {
-                reading = try ClaudeDecoder.observation(usageText: text, planName: plan, now: clock())
+                switch report {
+                case .present(let data):
+                    reading = try ClaudeDecoder.observation(reportJSON: data, planName: plan, now: clock())
+                case .absent:
+                    reading = try ClaudeDecoder.observation(usageText: text, planName: plan, now: clock())
+                case .malformed:
+                    throw ClaudeDecoder.ParseError()
+                }
             } catch let error as ProviderError {
                 throw error
             } catch {
@@ -102,6 +113,118 @@ public enum ClaudeDecoder {
     }
 
     struct ParseError: Error, Equatable {}
+
+    /// Reads `usage_report` from a verified `/usage` run. Its rows are the server's own limits,
+    /// rendered as sent so that a new kind of limit needs no update here. A malformed row fails
+    /// the whole reading; usage-credits data is optional and never does.
+    static func observation(reportJSON: Data, planName: String?, now: Date, locale: Locale = .current) throws -> UsageReading {
+        guard let report = try? JSONSerialization.jsonObject(with: reportJSON) as? [String: Any],
+              let rateLimitsValue = report["rate_limits"] else { throw ParseError() }
+        // Null while Claude Code cannot fetch the plan's usage (offline, rate-limited, no plan).
+        if rateLimitsValue is NSNull { throw ProviderError.failed(ClaudeProvider.unreadPlanMessage) }
+        guard let rateLimits = rateLimitsValue as? [String: Any] else { throw ParseError() }
+        if rateLimits["limits"] == nil || rateLimits["limits"] is NSNull { throw ProviderError.failed(ClaudeProvider.unreadPlanMessage) }
+        guard let rows = rateLimits["limits"] as? [Any] else { throw ParseError() }
+
+        struct Row { var kind: String; var group: String; var used: Double; var reset: Date?; var scope: String?; var scoped: Bool }
+        let parsed: [Row] = try rows.map { value in
+            guard let row = value as? [String: Any], let kind = row["kind"] as? String, !kind.isEmpty,
+                  let group = row["group"] as? String, !group.isEmpty,
+                  let percent = row["percent"] as? NSNumber, CFGetTypeID(percent) != CFBooleanGetTypeID(),
+                  percent.doubleValue.isFinite, percent.doubleValue >= 0 else { throw ParseError() }
+            var reset: Date?
+            switch row["resets_at"] {
+            case nil, is NSNull: reset = nil
+            case let text as String:
+                guard let date = ClaudeUsageCommand.parseDate(text) else { throw ParseError() }
+                reset = date
+            default: throw ParseError()
+            }
+            var scope: String?, scoped = false
+            switch row["scope"] {
+            case nil, is NSNull: break
+            case let object as [String: Any]:
+                scoped = true
+                scope = ["model", "surface"].lazy
+                    .compactMap { ((object[$0] as? [String: Any])?["display_name"] as? String) }
+                    .first { !$0.isEmpty }
+            default: throw ParseError()
+            }
+            return Row(kind: kind, group: group, used: percent.doubleValue, reset: reset, scope: scope, scoped: scoped)
+        }
+
+        var seen: Set<String> = []
+        func uniqueID(_ base: String) -> String {
+            var id = base, n = 2
+            while !seen.insert(id).inserted { id = "\(base)-\(n)"; n += 1 }
+            return id
+        }
+        // The bar a model- or surface-specific row sits under: the first unscoped row of its group.
+        var parents: [String: String] = [:]
+        var ids: [String] = []
+        for row in parsed {
+            let id = uniqueID(row.kind)
+            ids.append(id)
+            if !row.scoped, parents[row.group] == nil { parents[row.group] = id }
+        }
+        let windows = zip(parsed, ids).map { row, id -> UsageWindow in
+            let group = groupLabel(row.group)
+            guard row.scoped else {
+                return .fromUsedPercent(id: id, label: group, usedPercent: row.used, resetsAt: row.reset, limitReached: row.used >= 100)
+            }
+            // A scope this build cannot name is still shown, but only as detail.
+            let name = row.scope ?? group + " (" + row.kind.replacingOccurrences(of: "_", with: " ") + ")"
+            let parent = row.scope == nil ? nil : parents[row.group]
+            return .fromUsedPercent(id: id, label: parent == nil ? "\(group), \(name)" : name, usedPercent: row.used,
+                                    resetsAt: row.reset, limitReached: row.used >= 100,
+                                    display: parent.map { .companion(of: $0) } ?? .bar, affectsProviderStatus: false)
+        }
+        let credits = usageCreditsLine(rateLimits["extra_usage"], locale: locale)
+        return UsageReading(provider: .claude, planName: planName, observedAt: now, windows: windows,
+                            notes: credits.map { [$0] } ?? [])
+    }
+
+    /// "session" -> "5-hour", "weekly" -> "Weekly", anything new -> its words, capitalised.
+    static func groupLabel(_ group: String) -> String {
+        switch group {
+        case "session", "five_hour": "5-hour"
+        case "weekly": "Weekly"
+        case "monthly": "Monthly"
+        default: group.replacingOccurrences(of: "_", with: " ").capitalized
+        }
+    }
+
+    /// "Usage credits: $12.40 of $50.00 used this month" while usage credits are on. Amounts are
+    /// in the currency's minor units; anything missing or odd leaves the line out.
+    static func usageCreditsLine(_ value: Any?, locale: Locale) -> String? {
+        guard let extra = value as? [String: Any], extra["is_enabled"] as? Bool == true,
+              let code = extra["currency"] as? String, Locale.commonISOCurrencyCodes.contains(code),
+              let used = minorUnits(extra["used_credits"]) else { return nil }
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .currency
+        formatter.locale = locale
+        formatter.currencyCode = code
+        let exponent = formatter.maximumFractionDigits
+        func money(_ minor: Decimal) -> String? {
+            var scaled = minor
+            for _ in 0..<exponent { scaled /= 10 }
+            return formatter.string(from: scaled as NSDecimalNumber)
+        }
+        guard let spent = money(used) else { return nil }
+        switch extra["monthly_limit"] {
+        case nil, is NSNull:
+            return "Usage credits: \(spent) used this billing period"
+        case let limit:
+            guard let cap = minorUnits(limit), let capText = money(cap) else { return nil }
+            return "Usage credits: \(spent) of \(capText) used this month"
+        }
+    }
+
+    private static func minorUnits(_ value: Any?) -> Decimal? {
+        guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+              number.doubleValue.isFinite, number.doubleValue >= 0 else { return nil }
+        return number.decimalValue
+    }
 
     /// Reads the text `/usage` prints. Only the usage section before "What's contributing" is
     /// parsed, and strictly: a line this does not understand fails the whole reading rather than

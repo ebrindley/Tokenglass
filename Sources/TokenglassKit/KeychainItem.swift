@@ -69,6 +69,8 @@ enum ProcessRunner {
         var status: Int32
         var output: Data
         var timedOut = false
+        /// Output passed the cap and the rest was discarded.
+        var truncated = false
     }
 
     static let killDelay: TimeInterval = 2
@@ -104,6 +106,7 @@ enum ProcessRunner {
         var killSentAt: TimeInterval?
         let deadline = uptime() + timeout
         var timedOut = false
+        var truncated = false
 
         while true {
             if reachedEOF {
@@ -114,6 +117,7 @@ enum ProcessRunner {
                     let count = read(readFD, &buffer, buffer.count)
                     if count > 0 {
                         // Past the cap the bytes are still drained so the child never blocks on a full pipe.
+                        if output.count + count > maxOutput { truncated = true }
                         if output.count < maxOutput { output.append(contentsOf: buffer[0..<min(count, maxOutput - output.count)]) }
                     } else if count == 0 {
                         reachedEOF = true
@@ -166,7 +170,7 @@ enum ProcessRunner {
             }
         }
         close(readFD)
-        return Result(status: status ?? -1, output: output, timedOut: timedOut)
+        return Result(status: status ?? -1, output: output, timedOut: timedOut, truncated: truncated)
     }
 
     private static func reapInBackground(_ pid: pid_t) {

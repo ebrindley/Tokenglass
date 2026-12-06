@@ -16,7 +16,7 @@ It never asks for a password or key, and it stores nothing of its own.
 
 | Provider | What it reads | Where the token goes |
 |---|---|---|
-| Claude | nothing directly; runs `claude -p /usage --safe-mode` | Claude Code talks to Anthropic itself |
+| Claude | nothing directly; runs `claude -p /usage --safe-mode --output-format stream-json` | Claude Code talks to Anthropic itself |
 | Codex | nothing directly; runs `codex app-server` | the Codex CLI talks to OpenAI itself |
 | Antigravity | nothing directly; runs `agy usage --json` | the agy CLI talks to Google itself |
 | Cursor | the Cursor CLI's Keychain items | `api2.cursor.sh` only |

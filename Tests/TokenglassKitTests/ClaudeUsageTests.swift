@@ -14,7 +14,8 @@ private let ny = "America/New_York"
     }
 
     @Test func fixtureGivesWeeklyWindowsAndIgnoresContributingSection() throws {
-        guard case .usage(let text, let expiresAt) = ClaudeUsageCommand.interpret(try fixture("claude-usage-command")) else {
+        let stream = try fixture("claude-usage-stream", extension: "jsonl")
+        guard case .usage(_, let text, let expiresAt) = ClaudeUsageCommand.interpret(stream, complete: true) else {
             Issue.record("fixture was not accepted as a local /usage run")
             return
         }
@@ -207,7 +208,7 @@ final class Output: @unchecked Sendable {
     }
 
     func makeSetup(version: String = "2.1.337", output: Data? = nil, now: String = "2026-12-06T15:00:00Z",
-                   appVersion: String = "1.0.0", timedOut: Bool = false) throws -> Setup {
+                   appVersion: String = "1.0.0", timedOut: Bool = false, truncated: Bool = false) throws -> Setup {
         let home = FileManager.default.temporaryDirectory.appendingPathComponent("tg-claude-\(UUID().uuidString)")
         let versions = home.appendingPathComponent(".local/share/claude/versions")
         try FileManager.default.createDirectory(at: versions, withIntermediateDirectories: true)
@@ -225,7 +226,7 @@ final class Output: @unchecked Sendable {
             let existed = FileManager.default.fileExists(atPath: directory.path, isDirectory: &isDirectory) && isDirectory.boolValue
             let empty = ((try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? ["x"]).isEmpty
             recorder.record((executable, arguments, environment, directory, existed, empty))
-            return ProcessRunner.Result(status: timedOut ? 143 : 0, output: out.data, timedOut: timedOut)
+            return ProcessRunner.Result(status: timedOut ? 143 : 0, output: out.data, timedOut: timedOut, truncated: truncated)
         }
         return Setup(home: home, provider: provider, recorder: recorder, output: out, clock: clock, defaults: defaults, suite: suite)
     }
@@ -251,7 +252,7 @@ final class Output: @unchecked Sendable {
         #expect(reading.windows.map(\.label) == ["Weekly, all models"])
         #expect(reading.planName == "Claude Ultra")
         let call = try #require(setup.recorder.calls.first)
-        #expect(call.arguments == ["-p", "/usage", "--safe-mode", "--no-session-persistence", "--output-format", "json"])
+        #expect(call.arguments == ["-p", "/usage", "--safe-mode", "--no-session-persistence", "--output-format", "stream-json", "--verbose"])
         #expect(call.executable.lastPathComponent == "claude")
         #expect(call.directoryExisted && call.directoryEmpty)
         #expect(!FileManager.default.fileExists(atPath: call.directory.path))
@@ -363,11 +364,48 @@ final class Output: @unchecked Sendable {
 
         // A day later the command is tried again (Claude Code may simply have been offline).
         setup.clock.now = setup.clock.now.addingTimeInterval(24 * 60 * 60 + 1)
-        // (The stub still reports a timeout; a verified local answer is accepted regardless.)
+        // A timed-out run is never accepted, even one carrying a good answer.
         setup.output.data = resultJSON()
-        let reading = try await setup.provider.fetch(interactive: false)
-        #expect(reading.windows.count == 1)
+        await #expect(throws: ProviderError.failed("Claude Code did not answer")) { try await setup.provider.fetch(interactive: false) }
         #expect(setup.recorder.calls.count == 4)
+        let answering = ClaudeProvider(home: setup.home, timeout: 30, clock: { setup.clock.now }, defaults: setup.defaults, appVersion: "1.0.0") { _, _, _, _, _ in
+            setup.recorder.record((URL(fileURLWithPath: "/"), [], [:], URL(fileURLWithPath: "/"), false, false))
+            return ProcessRunner.Result(status: 0, output: setup.output.data)
+        }
+        let reading = try await answering.fetch(interactive: false)
+        #expect(reading.windows.count == 1)
+        #expect(setup.recorder.calls.count == 5)
+    }
+
+    func streamWithoutPlanUsage() throws -> Data {
+        let lines = try fixture("claude-usage-stream", extension: "jsonl").split(separator: UInt8(ascii: "\n"))
+        var events = try lines.map { try #require(try JSONSerialization.jsonObject(with: Data($0)) as? [String: Any]) }
+        events[1]["usage_report"] = ["rate_limits": NSNull()]
+        return Data(try events.map { String(decoding: try JSONSerialization.data(withJSONObject: $0), as: UTF8.self) }
+            .joined(separator: "\n").utf8)
+    }
+
+    @Test func aPlanUsageReadFailureIsNotAnAmbiguousRun() async throws {
+        let setup = try makeSetup(output: try streamWithoutPlanUsage())
+        defer { cleanUp(setup) }
+        for _ in 0..<4 {
+            await #expect(throws: ProviderError.failed(ClaudeProvider.unreadPlanMessage)) { try await setup.provider.fetch(interactive: false) }
+        }
+        #expect(setup.recorder.calls.count == 4)
+    }
+
+    @Test func aCutOffRunIsNotAccepted() async throws {
+        let setup = try makeSetup(output: try fixture("claude-usage-stream", extension: "jsonl"), truncated: true)
+        defer { cleanUp(setup) }
+        await #expect(throws: ProviderError.failed("Unexpected Claude response")) { try await setup.provider.fetch(interactive: false) }
+    }
+
+    @Test func theStreamFixtureGivesTheReportReading() async throws {
+        let setup = try makeSetup(output: try fixture("claude-usage-stream", extension: "jsonl"))
+        defer { cleanUp(setup) }
+        let reading = try await setup.provider.fetch(interactive: false)
+        #expect(reading.windows.map(\.label) == ["Weekly", "Fable"])
+        #expect(reading.planName == "Claude Ultra")
     }
 
     @Test func aStreakAcrossARestartStillCounts() async throws {
@@ -409,11 +447,11 @@ final class Output: @unchecked Sendable {
     ])
     func missingCountersAreNotAccepted(missing: [String]) throws {
         let output = resultJSON(dropping: missing)
-        #expect(ClaudeUsageCommand.interpret(output) == .unreadable)
+        #expect(ClaudeUsageCommand.interpret(output, complete: true) == .unreadable)
         // Nor does a missing counter count as proof of a model run.
         let spoofedBool = try JSONSerialization.data(withJSONObject: ["type": "result", "local_command": "usage", "num_turns": false,
             "total_cost_usd": 0, "usage": ["input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0]])
-        #expect(ClaudeUsageCommand.interpret(spoofedBool) == .unreadable)
+        #expect(ClaudeUsageCommand.interpret(spoofedBool, complete: true) == .unreadable)
     }
 
     @Test func aRunWithMissingCountersIsAmbiguousUntilItPauses() async throws {

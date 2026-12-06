@@ -49,7 +49,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     }
 
     private func post(id: ProviderID, level: Level, reading: UsageReading, now: Date) {
-        let windows = StatusEvaluator.liveWindows(reading, now: now)
+        let windows = StatusEvaluator.statusWindows(reading, now: now)
         let content = UNMutableNotificationContent()
         if level == .out {
             let blocking = windows.filter { $0.limitReached || ($0.remaining ?? 1) <= 0 }
