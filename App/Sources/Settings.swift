@@ -8,11 +8,12 @@ extension Prefs {
     static let lowPercent = "lowPercent"
     static let notify = "notify"
     static let hiddenProviders = "hiddenProviders"
+    static let providerOrder = "providerOrder"
 
     static func registerDefaults() {
         UserDefaults.standard.register(defaults: [
             showPercent: true, refreshMinutes: 5, lowPercent: 20, notify: true,
-            hiddenProviders: [String](), autoUpdate: true,
+            hiddenProviders: [String](), providerOrder: ProviderID.allCases.map(\.rawValue), autoUpdate: true,
         ])
     }
 
@@ -23,6 +24,8 @@ extension Prefs {
         let hidden = Set((defaults.stringArray(forKey: hiddenProviders) ?? []).compactMap(ProviderID.init(rawValue:)))
         let enabled = Set(ProviderID.allCases).subtracting(hidden)
         if engine.enabled != enabled { engine.enabled = enabled }
+        let order = ProviderID.ordered(defaults.stringArray(forKey: providerOrder) ?? [])
+        if engine.order != order { engine.order = order }
         var policy = engine.policy
         policy.refreshInterval = TimeInterval(max(1, defaults.integer(forKey: refreshMinutes)) * 60)
         policy.lowThreshold = Double(defaults.integer(forKey: lowPercent)) / 100
@@ -37,6 +40,7 @@ struct SettingsView: View {
     @AppStorage(Prefs.notify) private var notify = true
     @AppStorage(Prefs.showPercent) private var showPercent = true
     @State private var hidden: Set<String> = Set(UserDefaults.standard.stringArray(forKey: Prefs.hiddenProviders) ?? [])
+    @State private var order = ProviderID.ordered(UserDefaults.standard.stringArray(forKey: Prefs.providerOrder) ?? [])
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var loginError: String?
     @AppStorage(Prefs.autoUpdate) private var autoUpdate = true
@@ -57,23 +61,32 @@ struct SettingsView: View {
                 Toggle("Notify when a plan runs low or out", isOn: $notify)
             }
             Section("Providers") {
-                ForEach(ProviderID.allCases) { id in
-                    Toggle(isOn: Binding(
-                        get: { !hidden.contains(id.rawValue) },
-                        set: { shown in
-                            if shown { hidden.remove(id.rawValue) } else { hidden.insert(id.rawValue) }
-                            UserDefaults.standard.set(hidden.sorted(), forKey: Prefs.hiddenProviders)
-                        }
-                    )) {
-                        Label { Text(id.displayName) } icon: { ProviderLogo(id: id, size: 14) }
+                // A List inside the Section: the grouped Form does not offer drag-to-reorder.
+                List {
+                    ForEach(order) { id in
+                        providerRow(id)
+                            .frame(height: Self.providerRowHeight)
+                            .listRowSeparator(.hidden)
+                            .listRowInsets(EdgeInsets())
                     }
-                    if let snapshot = engine.snapshots[id], snapshot.desktopApp, !snapshot.available {
-                        HStack(alignment: .firstTextBaseline) {
-                            Text("\(id.displayName) is installed, but Tokenglass needs its command-line tool to show usage.")
-                                .font(.caption).foregroundStyle(.secondary)
-                            Spacer()
-                            Link("Install", destination: id.commandLineSetupURL).font(.caption)
-                        }
+                    .onMove { source, destination in
+                        order.move(fromOffsets: source, toOffset: destination)
+                        UserDefaults.standard.set(order.map(\.rawValue), forKey: Prefs.providerOrder)
+                    }
+                }
+                .listStyle(.plain)
+                .scrollContentBackground(.hidden)
+                .scrollDisabled(true)
+                .environment(\.defaultMinListRowHeight, Self.providerRowHeight)
+                .frame(height: Self.providerRowHeight * CGFloat(order.count))
+                Text("Drag to change the order of the cards.")
+                    .font(.caption).foregroundStyle(.secondary)
+                ForEach(order.filter(needsCommandLineTool)) { id in
+                    HStack(alignment: .firstTextBaseline) {
+                        Text("\(id.displayName) is installed, but Tokenglass needs its command-line tool to show usage.")
+                            .font(.caption).foregroundStyle(.secondary)
+                        Spacer()
+                        Link("Install", destination: id.commandLineSetupURL).font(.caption)
                     }
                 }
                 Text("Tools that aren't installed stay hidden either way.")
@@ -108,6 +121,30 @@ struct SettingsView: View {
         .formStyle(.grouped)
         .frame(width: 420)
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// Every row is one line high so the list, which cannot scroll, always fits.
+    private static let providerRowHeight: CGFloat = 30
+
+    private func providerRow(_ id: ProviderID) -> some View {
+        HStack {
+            Toggle(isOn: Binding(
+                get: { !hidden.contains(id.rawValue) },
+                set: { shown in
+                    if shown { hidden.remove(id.rawValue) } else { hidden.insert(id.rawValue) }
+                    UserDefaults.standard.set(hidden.sorted(), forKey: Prefs.hiddenProviders)
+                }
+            )) {
+                Label { Text(id.displayName) } icon: { ProviderLogo(id: id, size: 14) }
+            }
+            Spacer()
+            Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary)
+        }
+    }
+
+    private func needsCommandLineTool(_ id: ProviderID) -> Bool {
+        guard let snapshot = engine.snapshots[id] else { return false }
+        return snapshot.desktopApp && !snapshot.available
     }
 
     private func setLaunchAtLogin(_ enable: Bool) {

@@ -25,6 +25,8 @@ public final class UsageEngine {
     public private(set) var refreshing: Set<ProviderID> = []
     public var policy: StatusPolicy
     public var enabled: Set<ProviderID>
+    /// Where each provider's card appears.
+    public var order: [ProviderID]
 
     @ObservationIgnored private let providers: [ProviderID: any UsageProvider]
     @ObservationIgnored private var nextDue: [ProviderID: Date] = [:]
@@ -42,12 +44,14 @@ public final class UsageEngine {
     @ObservationIgnored private let clock: @Sendable () -> Date
 
     public init(providers: [any UsageProvider], policy: StatusPolicy = .default, enabled: Set<ProviderID>? = nil,
+                order: [ProviderID] = ProviderID.allCases,
                 clock: @escaping @Sendable () -> Date = { Date() }) {
         var map: [ProviderID: any UsageProvider] = [:]
         for provider in providers { map[provider.id] = provider }
         self.providers = map
         self.policy = policy
         self.enabled = enabled ?? Set(map.keys)
+        self.order = order
         self.clock = clock
         for id in map.keys {
             snapshots[id] = ProviderSnapshot(provider: id, available: map[id]!.isAvailable(), desktopApp: map[id]!.hasDesktopApp())
@@ -68,6 +72,13 @@ public final class UsageEngine {
             guard enabled.contains(id), let snapshot = snapshots[id], snapshot.available else { return nil }
             return snapshot
         }
+    }
+
+    /// The visible providers in the user's order. Only the cards use it, so a reorder cannot
+    /// change the menu bar or notifications.
+    public var cards: [ProviderSnapshot] {
+        let rank = Dictionary(order.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
+        return visible.sorted { rank[$0.provider, default: .max] < rank[$1.provider, default: .max] }
     }
 
     public var overall: OverallStatus {
