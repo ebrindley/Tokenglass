@@ -48,7 +48,7 @@ extension ProviderStatus {
         case .ok: .systemGreen
         case .low: .systemOrange
         case .out: .systemRed
-        case .signedOut, .error: .systemYellow
+        case .signedOut, .needsAccess, .error: .systemYellow
         case .stale, .noData: .systemGray
         }
     }

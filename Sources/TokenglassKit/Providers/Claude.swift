@@ -8,22 +8,23 @@ public struct ClaudeProvider: UsageProvider {
     public let id = ProviderID.claude
     let home: URL
     let session: URLSession
+    let apps: DesktopApps
 
     /// Default sign-in only (one account per provider): `~/.claude.json` and the
     /// `Claude Code-credentials` Keychain item.
-    public init(home: URL = FileManager.default.homeDirectoryForCurrentUser, session: URLSession = .shared) {
+    public init(home: URL = FileManager.default.homeDirectoryForCurrentUser, session: URLSession = .shared,
+                apps: DesktopApps = .system) {
         self.home = home
         self.session = session
+        self.apps = apps
     }
 
-    static let renewFix = "Open Claude Code to renew access"
     static let keychainService = "Claude Code-credentials"
 
     var profileFile: URL { home.appendingPathComponent(".claude.json") }
 
-    public func isAvailable() -> Bool {
-        FileManager.default.fileExists(atPath: profileFile.path)
-    }
+    public func isAvailable() -> Bool { CommandLineTool.find("claude", home: home) != nil }
+    public func hasDesktopApp() -> Bool { apps.isPresent(id) }
 
     public func fetch(interactive: Bool) async throws(ProviderError) -> UsageReading {
         let plan = ClaudeDecoder.planName(profileJSON: try? Data(contentsOf: profileFile))
@@ -34,7 +35,7 @@ public struct ClaudeProvider: UsageProvider {
         case .failure(let error): throw error
         }
         if let expiresAt = credentials.expiresAt, expiresAt <= Date() {
-            throw .signedOut(fix: Self.renewFix)
+            throw .signedOut(for: .claude, expired: true)
         }
 
         var request = URLRequest(url: URL(string: "https://api.anthropic.com/api/oauth/usage")!)
@@ -53,7 +54,7 @@ public struct ClaudeProvider: UsageProvider {
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         switch status {
         case 200: break
-        case 401, 403: throw .signedOut(fix: Self.renewFix)
+        case 401, 403: throw .signedOut(for: .claude, expired: true)
         case 429:
             let retry = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Retry-After").flatMap(TimeInterval.init)
             throw .rateLimited(retryAfter: retry)
@@ -214,14 +215,14 @@ enum ClaudeKeychain {
     }
 
     static func read(service: String, interactive: Bool) -> Result<Credentials, ProviderError> {
-        KeychainItem.read(service: service, interactive: interactive, missingFix: "Run claude to sign in").flatMap(parse)
+        KeychainItem.read(service: service, interactive: interactive, provider: .claude).flatMap(parse)
     }
 
     static func parse(_ data: Data) -> Result<Credentials, ProviderError> {
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let oauth = root["claudeAiOauth"] as? [String: Any],
               let token = oauth["accessToken"] as? String, !token.isEmpty else {
-            return .failure(.signedOut(fix: "Run claude to sign in"))
+            return .failure(.signedOut(for: .claude))
         }
         let expires = (oauth["expiresAt"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue / 1000) }
         return .success(Credentials(accessToken: token, expiresAt: expires))

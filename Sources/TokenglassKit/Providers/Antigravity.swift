@@ -7,21 +7,19 @@ public struct AntigravityProvider: UsageProvider {
     public let id = ProviderID.antigravity
     let home: URL
     let timeout: TimeInterval
+    let apps: DesktopApps
 
-    public init(home: URL = FileManager.default.homeDirectoryForCurrentUser, timeout: TimeInterval = 30) {
+    public init(home: URL = FileManager.default.homeDirectoryForCurrentUser, timeout: TimeInterval = 30,
+                apps: DesktopApps = .system) {
         self.home = home
         self.timeout = timeout
+        self.apps = apps
     }
-
-    static let signInFix = "Run agy to sign in"
 
     public func isAvailable() -> Bool { executable() != nil }
+    public func hasDesktopApp() -> Bool { apps.isPresent(id) }
 
-    func executable() -> URL? {
-        CodexLocator.searchDirectories(home: home)
-            .map { $0.appendingPathComponent("agy") }
-            .first { FileManager.default.isExecutableFile(atPath: $0.path) }
-    }
+    func executable() -> URL? { CommandLineTool.find("agy", home: home) }
 
     public func fetch(interactive: Bool) async throws(ProviderError) -> UsageReading {
         guard let agy = executable() else { throw .notInstalled }
@@ -49,7 +47,7 @@ public enum AntigravityDecoder {
         if (root["status"] as? String) != "SUCCESS" {
             let text = ((root["error"] as? String) ?? (root["response"] as? String) ?? "").lowercased()
             if text.contains("log in") || text.contains("logged in") || text.contains("sign in") {
-                throw ProviderError.signedOut(fix: AntigravityProvider.signInFix)
+                throw ProviderError.signedOut(for: .antigravity)
             }
             throw ProviderError.failed("agy could not read usage")
         }
@@ -73,7 +71,7 @@ public enum AntigravityDecoder {
             }
             windows += arrange(buckets, group: groupLabel)
         }
-        if windows.isEmpty { throw ProviderError.signedOut(fix: AntigravityProvider.signInFix) }
+        if windows.isEmpty { throw ProviderError.signedOut(for: .antigravity) }
         return UsageReading(provider: .antigravity, planName: planName, observedAt: now, windows: windows)
     }
 

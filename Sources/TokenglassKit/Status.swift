@@ -4,7 +4,9 @@ public enum ProviderStatus: Sendable, Equatable {
     case ok
     case low
     case out
-    case signedOut(fix: String)
+    case signedOut(command: String, expired: Bool)
+    /// The Keychain needs the user to click Allow.
+    case needsAccess
     case stale
     case error(String)
     case noData
@@ -14,7 +16,7 @@ public enum ProviderStatus: Sendable, Equatable {
         switch self {
         case .out: 6
         case .low: 5
-        case .signedOut: 4
+        case .signedOut, .needsAccess: 4
         case .error: 3
         case .stale: 2
         case .noData: 1
@@ -26,14 +28,19 @@ public enum ProviderStatus: Sendable, Equatable {
 /// Everything the UI knows about one provider.
 public struct ProviderSnapshot: Sendable, Equatable {
     public var provider: ProviderID
+    /// The command-line tool Tokenglass reads through is installed.
     public var available: Bool
+    /// The vendor's desktop app is installed (it does not make the provider available).
+    public var desktopApp: Bool
     public var observation: UsageReading?
     public var lastError: ProviderError?
     public var lastAttempt: Date?
 
-    public init(provider: ProviderID, available: Bool, observation: UsageReading? = nil, lastError: ProviderError? = nil, lastAttempt: Date? = nil) {
+    public init(provider: ProviderID, available: Bool, desktopApp: Bool = false, observation: UsageReading? = nil,
+                lastError: ProviderError? = nil, lastAttempt: Date? = nil) {
         self.provider = provider
         self.available = available
+        self.desktopApp = desktopApp
         self.observation = observation
         self.lastError = lastError
         self.lastAttempt = lastAttempt
@@ -68,20 +75,21 @@ public enum StatusEvaluator {
     public static func status(of snapshot: ProviderSnapshot, now: Date, policy: StatusPolicy) -> ProviderStatus {
         guard let observation = snapshot.observation else {
             switch snapshot.lastError {
-            case .signedOut(let fix): return .signedOut(fix: fix)
-            case .keychainNeedsAccess: return .signedOut(fix: ProviderError.keychainNeedsAccess.message)
+            case .signedOut(let command, let expired): return .signedOut(command: command, expired: expired)
+            case .keychainNeedsAccess: return .needsAccess
             case .failed(let detail): return .error(detail)
             case .rateLimited, .notInstalled, nil: return .noData
             }
         }
 
+        // A current sign-in problem outranks an old reading, even one that says "out".
+        if case .signedOut(let command, let expired) = snapshot.lastError { return .signedOut(command: command, expired: expired) }
+        if snapshot.lastError == .keychainNeedsAccess { return .needsAccess }
+
         let windows = liveWindows(observation, now: now)
         let isOut = (observation.blocked && windows.count == observation.windows.count)
             || windows.contains { $0.limitReached }
         if isOut { return .out }
-
-        if case .signedOut(let fix) = snapshot.lastError { return .signedOut(fix: fix) }
-        if snapshot.lastError == .keychainNeedsAccess { return .signedOut(fix: ProviderError.keychainNeedsAccess.message) }
 
         let age = now.timeIntervalSince(observation.observedAt)
         if age > policy.refreshInterval * policy.staleAfterIntervals { return .stale }

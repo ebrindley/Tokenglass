@@ -8,21 +8,26 @@ public struct CursorProvider: UsageProvider {
     let home: URL
     let session: URLSession
     let tokens: CursorTokenCache
+    let apps: DesktopApps
 
-    public init(home: URL = FileManager.default.homeDirectoryForCurrentUser, session: URLSession = .shared) {
+    public init(home: URL = FileManager.default.homeDirectoryForCurrentUser, session: URLSession = .shared,
+                apps: DesktopApps = .system) {
         self.home = home
         self.session = session
         self.tokens = CursorTokenCache()
+        self.apps = apps
     }
 
-    static let signInFix = "Run cursor-agent login"
     static let base = URL(string: "https://api2.cursor.sh")!
 
-    public func isAvailable() -> Bool {
-        let fm = FileManager.default
-        let cli = CodexLocator.searchDirectories(home: home)
-            .contains { fm.isExecutableFile(atPath: $0.appendingPathComponent("cursor-agent").path) }
-        return cli || fm.fileExists(atPath: "/Applications/Cursor.app")
+    public func isAvailable() -> Bool { executable() != nil }
+    public func hasDesktopApp() -> Bool { apps.isPresent(id) }
+
+    /// `cursor-agent`, or `agent` when that is the same tool: other products also install an `agent`.
+    func executable() -> URL? {
+        if let named = CommandLineTool.find("cursor-agent", home: home) { return named }
+        return CommandLineTool.findAll("agent", home: home)
+            .first { $0.resolvingSymlinksInPath().path.contains("cursor-agent") }
     }
 
     public func fetch(interactive: Bool) async throws(ProviderError) -> UsageReading {
@@ -51,7 +56,7 @@ public struct CursorProvider: UsageProvider {
 
     func accessToken(interactive: Bool) async throws(ProviderError) -> String {
         if let cached = await tokens.valid(now: Date()) { return cached }
-        switch KeychainItem.read(service: "cursor-api-key", interactive: interactive, missingFix: Self.signInFix) {
+        switch KeychainItem.read(service: "cursor-api-key", interactive: interactive, provider: .cursor) {
         case .success(let keyData):
             let key = String(decoding: keyData, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
             let token = try await exchange(apiKey: key)
@@ -59,11 +64,11 @@ public struct CursorProvider: UsageProvider {
             return token
         case .failure(.signedOut):
             // No API key stored: use the CLI's own token while it lasts.
-            switch KeychainItem.read(service: "cursor-access-token", interactive: interactive, missingFix: Self.signInFix) {
+            switch KeychainItem.read(service: "cursor-access-token", interactive: interactive, provider: .cursor) {
             case .success(let data):
                 let token = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
                 if let expiry = CursorDecoder.jwtExpiry(token), expiry <= Date() {
-                    throw .signedOut(fix: "Run cursor-agent to renew access")
+                    throw .signedOut(for: .cursor, expired: true)
                 }
                 return token
             case .failure(let error): throw error
@@ -83,7 +88,7 @@ public struct CursorProvider: UsageProvider {
         let data = try await send(request)
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let token = root["accessToken"] as? String, !token.isEmpty else {
-            throw .signedOut(fix: Self.signInFix)
+            throw .signedOut(for: .cursor)
         }
         return token
     }
@@ -109,7 +114,7 @@ public struct CursorProvider: UsageProvider {
         let http = response as? HTTPURLResponse
         switch http?.statusCode ?? 0 {
         case 200: return data
-        case 401, 403: throw .signedOut(fix: Self.signInFix)
+        case 401, 403: throw .signedOut(for: .cursor)
         case 429: throw .rateLimited(retryAfter: http?.value(forHTTPHeaderField: "Retry-After").flatMap(TimeInterval.init))
         case let status: throw .failed("Cursor returned \(status)")
         }

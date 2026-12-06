@@ -10,10 +10,14 @@ struct UsagePanel: View {
         TimelineView(.periodic(from: .now, by: 30)) { timeline in
             VStack(alignment: .leading, spacing: 10) {
                 Header(engine: engine, now: timeline.date)
-                if engine.visible.isEmpty {
-                    Text("No supported tools found on this Mac.")
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, minHeight: 60)
+                if engine.installed.isEmpty {
+                    NothingInstalled(engine: engine)
+                } else if engine.visible.isEmpty {
+                    VStack(spacing: 8) {
+                        Text("All providers are hidden").foregroundStyle(.secondary)
+                        SettingsButton()
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 60)
                 } else {
                     ForEach(engine.visible, id: \.provider) { snapshot in
                         ProviderCard(engine: engine, snapshot: snapshot, now: timeline.date)
@@ -22,7 +26,7 @@ struct UsagePanel: View {
                 Divider()
                 UpdateLine()
                 HStack {
-                    SettingsButton()
+                    if engine.installed.isEmpty || !engine.visible.isEmpty { SettingsButton() }
                     Spacer()
                     Button("Quit") { NSApp.terminate(nil) }
                         .keyboardShortcut("q")
@@ -54,6 +58,32 @@ private struct UpdateLine: View {
         if case .failed(let message) = updates.state {
             Text(message).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
         }
+    }
+}
+
+/// Nothing Tokenglass can read is installed: one row per provider with where to get it.
+/// A provider whose desktop app is already here is pointed at its command-line tool instead.
+private struct NothingInstalled: View {
+    let engine: UsageEngine
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("No supported AI tools found").font(.subheadline.weight(.medium))
+            ForEach(ProviderID.allCases) { id in
+                HStack(spacing: 10) {
+                    ProviderLogo(id: id, size: 18)
+                    Text(id.displayName)
+                    Spacer()
+                    if engine.snapshots[id]?.desktopApp == true {
+                        Link("Install the command-line tool", destination: id.commandLineSetupURL)
+                    } else {
+                        Link(id == .claude ? "Claude Code (Pro or higher)" : "Get \(id.displayName)", destination: id.downloadURL)
+                    }
+                }
+                .font(.callout)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -140,7 +170,9 @@ struct ProviderCard: View {
                 }
             }
 
-            if let fix = fixText(status) {
+            if case .signedOut(let command, let expired) = status {
+                SignInNotice(command: command, expired: expired)
+            } else if let fix = fixText(status) {
                 HStack(spacing: 6) {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
                     Text(fix).font(.caption)
@@ -184,7 +216,7 @@ struct ProviderCard: View {
 
     func fixText(_ status: ProviderStatus) -> String? {
         switch status {
-        case .signedOut(let fix): fix
+        case .needsAccess: ProviderError.keychainNeedsAccess.message
         case .error(let message): message
         case .stale:
             snapshot.lastError.map { $0.message } ?? "Reading is old"
@@ -240,6 +272,29 @@ private struct WindowRow: View {
         case .out: .red
         case .stale, .noData: .gray
         default: .green
+        }
+    }
+}
+
+/// Tokenglass never signs in for the user; it shows the command and lets them copy it.
+private struct SignInNotice: View {
+    let command: String
+    let expired: Bool
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 6) {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(expired ? "Session expired" : "Not signed in").font(.caption.weight(.medium))
+                Text("Run `\(command)` in Terminal").font(.caption)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer()
+            Button("Copy") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(command, forType: .string)
+            }
+            .controlSize(.small)
         }
     }
 }

@@ -15,7 +15,7 @@ enum IconPreview {
             ("ok", OverallStatus(status: .ok, focus: .codex, lowestRemaining: 0.59, resetsAt: nil, focusRemaining: 0.59)),
             ("low", OverallStatus(status: .low, focus: .claude, lowestRemaining: 0.12, resetsAt: nil, focusRemaining: 0.12)),
             ("out", OverallStatus(status: .out, focus: .codex, lowestRemaining: 0, resetsAt: now.addingTimeInterval(42 * 60), focusRemaining: 0)),
-            ("signedout", OverallStatus(status: .signedOut(fix: "x"), focus: .claude, lowestRemaining: 0.8, resetsAt: nil)),
+            ("signedout", OverallStatus(status: .signedOut(command: "claude auth login", expired: false), focus: .claude, lowestRemaining: 0.8, resetsAt: nil)),
         ]
         for (name, overall) in states {
             let image = HourglassIcons.menuBarImage(overall: overall, showPercent: true, now: now)

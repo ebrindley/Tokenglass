@@ -7,8 +7,8 @@ enum KeychainItem {
     /// that tool and reading through it needs no prompt. Reading with the Security framework
     /// instead makes Tokenglass a new app on the access list, which macOS must ask about; that
     /// path is kept for the "Allow access" button, for items created some other way.
-    static func read(service: String, interactive: Bool, missingFix: String) -> Result<Data, ProviderError> {
-        if !interactive { return readWithSecurityTool(service: service, missingFix: missingFix) }
+    static func read(service: String, interactive: Bool, provider: ProviderID) -> Result<Data, ProviderError> {
+        if !interactive { return readWithSecurityTool(service: service, provider: provider) }
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -19,9 +19,9 @@ enum KeychainItem {
         let status = copyMatching(query as CFDictionary, &item, interactive: interactive)
         switch status {
         case errSecSuccess:
-            guard let data = item as? Data else { return .failure(.signedOut(fix: missingFix)) }
+            guard let data = item as? Data else { return .failure(.signedOut(for: provider)) }
             return .success(data)
-        case errSecItemNotFound: return .failure(.signedOut(fix: missingFix))
+        case errSecItemNotFound: return .failure(.signedOut(for: provider))
         case errSecInteractionNotAllowed, errSecAuthFailed, errSecUserCanceled: return .failure(.keychainNeedsAccess)
         default: return .failure(.failed("Keychain error \(status)"))
         }
@@ -43,7 +43,7 @@ enum KeychainItem {
 
     /// Exit status 44 is the tool's "item not found". The timeout ends the read if macOS shows
     /// a prompt anyway, so a background refresh never waits on one.
-    static func readWithSecurityTool(service: String, missingFix: String, timeout: TimeInterval = 5) -> Result<Data, ProviderError> {
+    static func readWithSecurityTool(service: String, provider: ProviderID, timeout: TimeInterval = 5) -> Result<Data, ProviderError> {
         let result = ProcessRunner.run(
             executable: URL(fileURLWithPath: "/usr/bin/security"),
             arguments: ["find-generic-password", "-s", service, "-w"],
@@ -51,7 +51,7 @@ enum KeychainItem {
         )
         switch result?.status {
         case 0: return .success(result!.output)
-        case 44: return .failure(.signedOut(fix: missingFix))
+        case 44: return .failure(.signedOut(for: provider))
         default: return .failure(.keychainNeedsAccess)
         }
     }

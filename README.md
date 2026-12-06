@@ -17,6 +17,14 @@ Tokenglass only reads. It installs nothing into the tools it watches.
 
 Claude's usage endpoint and Cursor's calls are not public APIs and may change.
 
+A provider is shown when the command-line tool Tokenglass reads through is installed:
+`claude`; `codex` (or the Codex desktop app, which bundles one); `agy`; `cursor-agent` (or an
+`agent` that is Cursor's). Tokenglass looks in `~/.npm-global/bin`, `/opt/homebrew/bin`,
+`/usr/local/bin`, `~/.local/bin`, `~/.bun/bin`, `~/.volta/bin` and `~/.cargo/bin`. A desktop app
+alone is not enough, except Codex's. With nothing installed the menu links to each tool's
+download page, or to its command-line setup when its desktop app is already here. Tokenglass
+never signs in for you: a signed-out card shows the command to run in Terminal, with a Copy button.
+
 ## Install
 
 Download the latest `Tokenglass-<version>.zip` from

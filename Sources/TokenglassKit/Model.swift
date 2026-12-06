@@ -13,6 +13,45 @@ public enum ProviderID: String, Codable, CaseIterable, Sendable, Identifiable {
         case .cursor: "Cursor"
         }
     }
+
+    /// What the user runs in Terminal to sign in. Tokenglass never runs it.
+    public var signInCommand: String {
+        switch self {
+        case .claude: "claude auth login"
+        case .codex: "codex login"
+        case .antigravity: "agy"
+        case .cursor: "cursor-agent login"
+        }
+    }
+
+    /// Desktop apps from the same vendor. They do not give Tokenglass a usage source,
+    /// but they tell the empty states to point at the command-line tool instead.
+    var desktopBundleIDs: [String] {
+        switch self {
+        case .claude: ["com.anthropic.claudefordesktop"]
+        case .codex: ["com.openai.codex"]
+        case .antigravity: ["com.google.antigravity", "com.google.antigravity-ide"]
+        case .cursor: ["com.todesktop.230313mzl4w4u92"]
+        }
+    }
+
+    public var downloadURL: URL {
+        switch self {
+        case .claude: URL(string: "https://claude.com/product/claude-code")!
+        case .codex: URL(string: "https://chatgpt.com/codex")!
+        case .antigravity: URL(string: "https://antigravity.google/download")!
+        case .cursor: URL(string: "https://cursor.com/download")!
+        }
+    }
+
+    public var commandLineSetupURL: URL {
+        switch self {
+        case .claude: URL(string: "https://code.claude.com/docs/en/setup")!
+        case .codex: URL(string: "https://learn.chatgpt.com/docs/cli")!
+        case .antigravity: URL(string: "https://antigravity.google/docs/cli")!
+        case .cursor: URL(string: "https://cursor.com/cli")!
+        }
+    }
 }
 
 /// One usage window, such as Claude's 5-hour limit or Codex's weekly limit.
@@ -88,17 +127,21 @@ public struct UsageReading: Sendable, Equatable {
 public enum ProviderError: Error, Sendable, Equatable {
     /// The tool is not installed or not set up on this Mac.
     case notInstalled
-    /// Sign-in missing or expired; `fix` is the one-line instruction for the card.
-    case signedOut(fix: String)
+    /// Sign-in missing or expired; `command` is what the user runs in Terminal to fix it.
+    case signedOut(command: String, expired: Bool)
     /// The Keychain needs the user to click Allow; only an explicit button may prompt.
     case keychainNeedsAccess
     case rateLimited(retryAfter: TimeInterval?)
     case failed(String)
 
+    public static func signedOut(for provider: ProviderID, expired: Bool = false) -> ProviderError {
+        .signedOut(command: provider.signInCommand, expired: expired)
+    }
+
     public var message: String {
         switch self {
         case .notInstalled: "Not installed"
-        case .signedOut(let fix): fix
+        case .signedOut(let command, let expired): "\(expired ? "Session expired" : "Not signed in"). Run \(command) in Terminal"
         case .keychainNeedsAccess: "Allow Keychain access"
         case .rateLimited: "Rate limited, retrying later"
         case .failed(let detail): detail
@@ -108,8 +151,14 @@ public enum ProviderError: Error, Sendable, Equatable {
 
 public protocol UsageProvider: Sendable {
     var id: ProviderID { get }
-    /// Cheap local check: is the tool present on this Mac?
+    /// Cheap local check: is the command-line tool Tokenglass reads through on this Mac?
     func isAvailable() -> Bool
+    /// The vendor's desktop app is on this Mac (which is not enough to read usage).
+    func hasDesktopApp() -> Bool
     /// `interactive` is true only after the user clicked a button that may show a Keychain prompt.
     func fetch(interactive: Bool) async throws(ProviderError) -> UsageReading
+}
+
+extension UsageProvider {
+    public func hasDesktopApp() -> Bool { false }
 }

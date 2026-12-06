@@ -112,16 +112,20 @@ public struct CodexProvider: UsageProvider {
     public let id = ProviderID.codex
     let home: URL
     let timeout: Duration
+    let apps: DesktopApps
 
-    public init(home: URL = FileManager.default.homeDirectoryForCurrentUser, timeout: Duration = .seconds(20)) {
+    public init(home: URL = FileManager.default.homeDirectoryForCurrentUser, timeout: Duration = .seconds(20),
+                apps: DesktopApps = .system) {
         self.home = home
         self.timeout = timeout
+        self.apps = apps
     }
 
-    public func isAvailable() -> Bool { CodexLocator.executable(home: home) != nil }
+    public func isAvailable() -> Bool { CodexLocator.executable(home: home, apps: apps) != nil }
+    public func hasDesktopApp() -> Bool { apps.isPresent(id) }
 
     public func fetch(interactive: Bool) async throws(ProviderError) -> UsageReading {
-        guard let launch = CodexLocator.executable(home: home) else { throw .notInstalled }
+        guard let launch = CodexLocator.executable(home: home, apps: apps) else { throw .notInstalled }
         let responses: [Int: Data]
         do {
             responses = try await JSONLineRPC.run(
@@ -147,7 +151,7 @@ public struct CodexProvider: UsageProvider {
         if let message = JSONLineRPC.errorMessage(limits) ?? JSONLineRPC.errorMessage(account) {
             let lowered = message.lowercased()
             if lowered.contains("auth") || lowered.contains("login") || lowered.contains("sign") {
-                throw .signedOut(fix: "Run codex to sign in")
+                throw .signedOut(for: .codex)
             }
             throw .failed(message)
         }
@@ -158,7 +162,7 @@ public struct CodexProvider: UsageProvider {
                 now: Date()
             )
             if observation.windows.isEmpty, observation.planName == nil {
-                throw ProviderError.signedOut(fix: "Run codex to sign in")
+                throw ProviderError.signedOut(for: .codex)
             }
             return observation
         } catch let error as ProviderError {
@@ -190,6 +194,18 @@ enum CodexLocator {
         let extraPath = searchDirectories(home: home).map(\.path).joined(separator: ":")
         environment["PATH"] = extraPath + ":" + (environment["PATH"] ?? "/usr/bin:/bin")
         return environment
+    }
+
+    /// The Codex desktop app (never the ChatGPT app) bundles the same CLI.
+    static let desktopAppBundleID = "com.openai.codex"
+
+    /// A codex on disk wins over the desktop app's bundled one.
+    static func executable(home: URL, apps: DesktopApps) -> Launch? {
+        if let launch = executable(home: home) { return launch }
+        guard let app = apps.url(bundleID: desktopAppBundleID) else { return nil }
+        let bundled = app.appendingPathComponent("Contents/Resources/codex-cli/bin/codex")
+        guard FileManager.default.isExecutableFile(atPath: bundled.path) else { return nil }
+        return Launch(url: bundled, arguments: [], environment: environment(home: home))
     }
 
     static func executable(home: URL) -> Launch? {

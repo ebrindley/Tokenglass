@@ -18,7 +18,7 @@ struct TokenglassApp: App {
         // The menu bar item is AppKit (StatusItemController);
         // SwiftUI's MenuBarExtra re-rendered a custom label image in a loop and hung launch.
         Settings {
-            SettingsView()
+            SettingsView(engine: delegate.engine)
         }
     }
 }
