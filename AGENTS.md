@@ -27,5 +27,13 @@ Applies to commits, pull requests, issues, release notes, documentation and code
   provider's credentials.
 - Test fixtures are redacted copies of real responses: replace emails, account and user
   IDs with placeholders before committing.
-- Run `gitleaks git --redact .` before pushing. Sparkle's public update key in
-  `project.yml` is marked `gitleaks:allow` because it is public by design.
+- Run `gitleaks git --redact .` before pushing.
+
+## Updates and releases
+
+- Tokenglass updates itself from GitHub Releases through `Sources/TokenglassUpdater`. Do not
+  add Sparkle or another update framework; that was tried and removed.
+- Releases are built, signed and notarized only by `.github/workflows/release.yml` from a `v*`
+  tag. No Mac holds the signing certificate or notary key. See docs/RELEASING.md.
+- The updater trusts a release only through its checksum, its contents, its bundle ID and version,
+  and the code requirement for team 8W35935J3G. Keep all of those checks when changing it.

@@ -28,15 +28,25 @@ a response body.
 
 ## Updates
 
-Releases are signed with a Developer ID and notarized by Apple. Sparkle installs
-an update only when its EdDSA signature matches the public key built into the
-app, and the update feed is served over HTTPS from GitHub Releases.
+Releases are built, signed with a Developer ID and notarized in GitHub Actions. The app checks
+`https://github.com/ebrindley/Tokenglass/releases/latest` over HTTPS at launch and about once a
+day. It installs a release only when all of these hold:
+
+1. the zip matches the SHA-256 in the release's `.zip.sha256` file;
+2. the zip unpacks to exactly `Tokenglass.app`;
+3. the app's bundle ID is `com.ebrindley.Tokenglass` and its version is newer than the running one;
+4. its code signature satisfies
+   `anchor apple generic and identifier "com.ebrindley.Tokenglass" and certificate leaf[subject.OU] = "8W35935J3G"`.
+
+The signature is checked again after the new copy is in place, and the old copy is put back if
+that check fails. If Tokenglass's folder is not writable, it reports that rather than asking for
+a password.
 
 ## What counts as a vulnerability
 
 - a token sent anywhere other than its own provider, or written to disk or logs
 - Tokenglass changing a provider's files, settings or Keychain items
-- an update installed without a valid signature
+- an update installed without passing every check above
 - a way for another local app to obtain a token through Tokenglass
 
 A wrong reading, a card that breaks after a provider changes its API, a crash or

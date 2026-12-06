@@ -21,8 +21,9 @@ Claude's usage endpoint and Cursor's calls are not public APIs and may change.
 
 Download the latest `Tokenglass-<version>.zip` from
 [Releases](https://github.com/ebrindley/Tokenglass/releases), unzip it and move Tokenglass to
-Applications. Releases are signed with a Developer ID and notarized, and the app updates
-itself through Sparkle (Settings, Updates).
+Applications. Releases are signed with a Developer ID and notarized. The app updates itself
+from GitHub Releases, installing new versions automatically unless you turn that off in
+Settings, Updates.
 
 ## Build
 
@@ -42,11 +43,8 @@ only path that can show a macOS prompt.
 
 ## Release
 
-`scripts/release.sh <version>` archives a Release build, signs it with the Developer ID
-certificate, notarizes and staples it, writes the Sparkle appcast and publishes both as a
-GitHub release. The app checks
-`https://github.com/ebrindley/Tokenglass/releases/latest/download/appcast.xml`.
-The script's header lists the one-time setup.
+Push a `v*` tag (`scripts/release.sh <version>`) and approve the signing job in
+GitHub Actions. See [docs/RELEASING.md](docs/RELEASING.md).
 
 ## Contributing
 

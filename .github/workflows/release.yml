@@ -1,0 +1,354 @@
+# Builds, signs, notarizes and publishes Tokenglass for a v* tag.
+# See docs/RELEASING.md for the one-time setup and retries.
+# Only the sign job holds secrets, and it runs only commands written in this file.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to release again, such as v0.2.0
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  XCODEGEN_VERSION: 2.49.0
+  XCODEGEN_SHA256: ae5598b33a19ad1e23e775d6648f97375c3529c970905f489358a21055b65e53
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.resolve.outputs.tag }}
+      version: ${{ steps.resolve.outputs.version }}
+      sha: ${{ steps.resolve.outputs.sha }}
+    steps:
+      - id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+          TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          EVENT: ${{ github.event_name }}
+          EVENT_SHA: ${{ github.sha }}
+        run: |
+          if [[ ! $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Release tags look like v1.2.3."
+            exit 1
+          fi
+          if [[ ! $TEAM_ID =~ ^[A-Z0-9]{10}$ ]]; then
+            echo "::error::The APPLE_TEAM_ID variable must hold the 10-character Apple Team ID."
+            exit 1
+          fi
+          # A tag points at a commit or at an annotated tag object that points at one.
+          ref=$(gh api "repos/$REPO/git/ref/tags/$TAG" --jq '.object | "\(.type) \(.sha)"')
+          type=${ref% *} sha=${ref#* }
+          if [[ $type == tag ]]; then
+            ref=$(gh api "repos/$REPO/git/tags/$sha" --jq '.object | "\(.type) \(.sha)"')
+            type=${ref% *} sha=${ref#* }
+          fi
+          if [[ $type != commit || ! $sha =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Tag $TAG does not resolve to a commit."
+            exit 1
+          fi
+          if [[ $EVENT == push && $sha != "$EVENT_SHA" ]]; then
+            echo "::error::Tag $TAG points at $sha, not at the pushed commit $EVENT_SHA."
+            exit 1
+          fi
+          # Only code that went through main is signed.
+          status=$(gh api "repos/$REPO/compare/$sha...main" --jq .status)
+          if [[ $status != ahead && $status != identical ]]; then
+            echo "::error::$TAG ($sha) is not in the history of main."
+            exit 1
+          fi
+          # Fail before the long jobs when the release already has its assets.
+          version=${TAG#v}
+          names=$(gh release view "$TAG" --repo "$REPO" --json assets --jq '.assets[].name' 2>/dev/null || true)
+          for name in "Tokenglass-$version.zip" "Tokenglass-$version.zip.sha256"; do
+            if grep -qxF "$name" <<< "$names"; then
+              echo "::error::Release $TAG already has $name. Delete it first to publish again."
+              exit 1
+            fi
+          done
+          {
+            echo "tag=$TAG"
+            echo "version=$version"
+            echo "sha=$sha"
+          } >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: verify
+    runs-on: macos-26
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      digest: ${{ steps.pack.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.verify.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install XcodeGen
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" \
+            "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
+          echo "$XCODEGEN_SHA256  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          ditto -x -k "$RUNNER_TEMP/xcodegen.zip" "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+      - name: Build the unsigned app
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          # Commits on main only grow, so build numbers do too.
+          build_number=$(git rev-list --count HEAD)
+          xcodegen generate
+          xcodebuild -project Tokenglass.xcodeproj -scheme Tokenglass -configuration Release \
+            -derivedDataPath "$RUNNER_TEMP/dd" build \
+            MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$build_number" \
+            CODE_SIGN_IDENTITY=- OTHER_CODE_SIGN_FLAGS= DEVELOPMENT_TEAM=
+          app="$RUNNER_TEMP/dd/Build/Products/Release/Tokenglass.app"
+          plist="$app/Contents/Info.plist"
+          if [[ $(plutil -extract CFBundleShortVersionString raw -o - "$plist") != "$VERSION" ]]; then
+            echo "::error::The built app's version is not $VERSION."
+            exit 1
+          fi
+      # upload-artifact drops modes and links, so the app travels as a ditto archive.
+      - id: pack
+        run: |
+          ditto -c -k --keepParent "$RUNNER_TEMP/dd/Build/Products/Release/Tokenglass.app" "$RUNNER_TEMP/unsigned-app.zip"
+          echo "digest=$(shasum -a 256 "$RUNNER_TEMP/unsigned-app.zip" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-app
+          path: ${{ runner.temp }}/unsigned-app.zip
+          retention-days: 7
+          if-no-files-found: error
+          overwrite: true
+
+  sign:
+    needs: [verify, build]
+    runs-on: macos-26
+    # Signing, packaging and one notarization wait of at most 60 minutes.
+    timeout-minutes: 90
+    environment: release
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ needs.verify.outputs.tag }}
+      VERSION: ${{ needs.verify.outputs.version }}
+      TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+    steps:
+      # Later steps and the cleanup step read these paths from the environment.
+      - run: |
+          {
+            echo "KEYCHAIN=$RUNNER_TEMP/tokenglass-signing.keychain-db"
+            echo "NOTARY_KEY=$RUNNER_TEMP/notary-key.p8"
+            echo "APP=$RUNNER_TEMP/work/Tokenglass.app"
+          } >> "$GITHUB_ENV"
+      - name: Check the release secrets are set
+        env:
+          P12_BASE64: ${{ secrets.DEVELOPER_ID_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
+          NOTARY_KEY_BASE64: ${{ secrets.NOTARY_KEY_P8_BASE64 }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: |
+          missing=()
+          [[ -n $P12_BASE64 ]] || missing+=(DEVELOPER_ID_P12_BASE64)
+          [[ -n $P12_PASSWORD ]] || missing+=(DEVELOPER_ID_P12_PASSWORD)
+          [[ -n $NOTARY_KEY_BASE64 ]] || missing+=(NOTARY_KEY_P8_BASE64)
+          [[ -n $NOTARY_KEY_ID ]] || missing+=(NOTARY_KEY_ID)
+          [[ -n $NOTARY_ISSUER_ID ]] || missing+=(NOTARY_ISSUER_ID)
+          if (( ${#missing[@]} )); then
+            echo "::error::Missing secrets in the release environment: ${missing[*]}"
+            exit 1
+          fi
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-app
+          path: ${{ runner.temp }}/in
+      - name: Check the unsigned app
+        env:
+          DIGEST: ${{ needs.build.outputs.digest }}
+        run: |
+          actual=$(shasum -a 256 "$RUNNER_TEMP/in/unsigned-app.zip" | cut -d' ' -f1)
+          if [[ $actual != "$DIGEST" ]]; then
+            echo "::error::The unsigned app changed between the build and sign jobs."
+            exit 1
+          fi
+          rm -rf "$RUNNER_TEMP/work"
+          mkdir -p "$RUNNER_TEMP/work"
+          ditto -x -k "$RUNNER_TEMP/in/unsigned-app.zip" "$RUNNER_TEMP/work"
+
+      - name: Import the signing certificate into a temporary keychain
+        env:
+          P12_BASE64: ${{ secrets.DEVELOPER_ID_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
+        run: |
+          umask 077
+          password=$(openssl rand -base64 32)
+          echo "::add-mask::$password"
+          p12="$RUNNER_TEMP/developer-id.p12"
+          printf '%s' "$P12_BASE64" | base64 --decode > "$p12"
+          security create-keychain -p "$password" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$password" "$KEYCHAIN"
+          security import "$p12" -k "$KEYCHAIN" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          rm -f "$p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$KEYCHAIN" > /dev/null
+          # Keep the existing keychains in the search list so Apple's intermediate certificates resolve.
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          identity=$(security find-identity -v -p codesigning "$KEYCHAIN" |
+            awk -v team="($TEAM_ID)" '/Developer ID Application/ && index($0, team) { print $2; exit }')
+          if [[ -z $identity ]]; then
+            echo "::error::No Developer ID Application identity for team $TEAM_ID in the imported certificate."
+            exit 1
+          fi
+          echo "IDENTITY=$identity" >> "$GITHUB_ENV"
+
+      - name: Sign the app
+        run: |
+          # The app has no nested code; the check below fails if that changes.
+          codesign --force --sign "$IDENTITY" --keychain "$KEYCHAIN" --options runtime --timestamp "$APP"
+          codesign --verify --strict --deep --verbose=2 "$APP"
+          # Every executable in the bundle must now carry this team's signature.
+          while IFS= read -r -d '' f; do
+            if file -b "$f" | grep -q 'Mach-O'; then
+              team=$(codesign -dv --verbose=4 "$f" 2>&1 | sed -n 's/^TeamIdentifier=//p')
+              if [[ $team != "$TEAM_ID" ]]; then
+                echo "::error::${f#"$APP"/} is signed for '${team:-nobody}', not $TEAM_ID."
+                exit 1
+              fi
+            fi
+          done < <(find "$APP" -type f -print0)
+
+      - name: Notarize and staple the app
+        env:
+          NOTARY_KEY_BASE64: ${{ secrets.NOTARY_KEY_P8_BASE64 }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: |
+          umask 077
+          printf '%s' "$NOTARY_KEY_BASE64" | base64 --decode > "$NOTARY_KEY"
+          zip="$RUNNER_TEMP/work/notarize.zip"
+          result="$RUNNER_TEMP/work/notarize.json"
+          ditto -c -k --keepParent "$APP" "$zip"
+          xcrun notarytool submit "$zip" --key "$NOTARY_KEY" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID" \
+            --wait --timeout 60m --output-format json > "$result" || true
+          status=$(plutil -extract status raw -o - "$result" || true)
+          if [[ $status != Accepted ]]; then
+            id=$(plutil -extract id raw -o - "$result" || true)
+            echo "::error::Notarization ended with status '${status:-unknown}'."
+            [[ -z $id ]] || xcrun notarytool log "$id" --key "$NOTARY_KEY" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID" || true
+            exit 1
+          fi
+          rm -f "$NOTARY_KEY"
+          xcrun stapler staple "$APP"
+          xcrun stapler validate "$APP"
+          codesign --verify --strict --deep --verbose=2 "$APP"
+          spctl -a -vv -t exec "$APP"
+
+      - name: Build the zip and its checksum
+        run: |
+          out="$RUNNER_TEMP/out"
+          rm -rf "$out" "$RUNNER_TEMP/check"
+          mkdir -p "$out" "$RUNNER_TEMP/check"
+          ditto -c -k --keepParent "$APP" "$out/Tokenglass-$VERSION.zip"
+          # The in-app updater reads "<hash>  <file name>", with no folder in the name.
+          (cd "$out" && shasum -a 256 "Tokenglass-$VERSION.zip" > "Tokenglass-$VERSION.zip.sha256")
+          # The zip must unpack to exactly the app, which still verifies and carries its ticket.
+          ditto -x -k "$out/Tokenglass-$VERSION.zip" "$RUNNER_TEMP/check"
+          if [[ $(ls -A "$RUNNER_TEMP/check") != Tokenglass.app ]]; then
+            echo "::error::The zip does not hold exactly Tokenglass.app."
+            exit 1
+          fi
+          codesign --verify --strict --deep "$RUNNER_TEMP/check/Tokenglass.app"
+          xcrun stapler validate "$RUNNER_TEMP/check/Tokenglass.app"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-app
+          path: |
+            ${{ runner.temp }}/out/Tokenglass-${{ needs.verify.outputs.version }}.zip
+            ${{ runner.temp }}/out/Tokenglass-${{ needs.verify.outputs.version }}.zip.sha256
+          retention-days: 14
+          if-no-files-found: error
+          overwrite: true
+
+      - name: Remove the keychain and key files
+        if: ${{ always() }}
+        run: |
+          [[ -z ${KEYCHAIN:-} ]] || security delete-keychain "$KEYCHAIN" || true
+          rm -f "${NOTARY_KEY:-/dev/null}" "$RUNNER_TEMP/developer-id.p12"
+
+  publish:
+    needs: [verify, sign]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed-app
+          path: ${{ runner.temp }}/assets
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ needs.verify.outputs.tag }}
+          VERSION: ${{ needs.verify.outputs.version }}
+          SHA: ${{ needs.verify.outputs.sha }}
+        run: |
+          # The tag must still point at the commit that was verified and built.
+          ref=$(gh api "repos/$REPO/git/ref/tags/$TAG" --jq '.object | "\(.type) \(.sha)"')
+          type=${ref% *} sha=${ref#* }
+          if [[ $type == tag ]]; then
+            ref=$(gh api "repos/$REPO/git/tags/$sha" --jq '.object | "\(.type) \(.sha)"')
+            type=${ref% *} sha=${ref#* }
+          fi
+          if [[ $type != commit || $sha != "$SHA" ]]; then
+            echo "::error::Tag $TAG no longer points at the verified commit $SHA."
+            exit 1
+          fi
+          cd "$RUNNER_TEMP/assets"
+          shasum -a 256 -c "Tokenglass-$VERSION.zip.sha256"
+          files=("Tokenglass-$VERSION.zip" "Tokenglass-$VERSION.zip.sha256")
+          if names=$(gh release view "$TAG" --repo "$REPO" --json assets --jq '.assets[].name' 2>/dev/null); then
+            # No overwrite: an existing asset stops the job.
+            for name in "${files[@]}"; do
+              if grep -qxF "$name" <<< "$names"; then
+                echo "::error::Release $TAG already has $name. Delete it first to publish again."
+                exit 1
+              fi
+            done
+            gh release upload "$TAG" --repo "$REPO" "${files[@]}"
+          else
+            # gh uploads to a draft and publishes it only once every asset is in.
+            gh release create "$TAG" --repo "$REPO" --verify-tag --title "Tokenglass $VERSION" \
+              --generate-notes --latest "${files[@]}"
+          fi
+          names=$(gh release view "$TAG" --repo "$REPO" --json assets --jq '.assets[].name')
+          for name in "${files[@]}"; do
+            if ! grep -qxF "$name" <<< "$names"; then
+              echo "::error::$name is missing from release $TAG after the upload."
+              exit 1
+            fi
+          done
