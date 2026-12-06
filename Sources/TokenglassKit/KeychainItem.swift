@@ -122,7 +122,11 @@ enum ProcessRunner {
             }
 
             let now = uptime()
-            if status == nil {
+            if status == nil, termSentAt != nil, killSentAt == nil {
+                // Between SIGTERM and the group SIGKILL the child is left unreaped even if it has
+                // exited: while it is a zombie its PID, and so its group ID, cannot be reused, so
+                // the SIGKILL cannot reach an unrelated group.
+            } else if status == nil {
                 var raw: Int32 = 0
                 let waited = waitpid(pid, &raw, WNOHANG)
                 if waited == pid {

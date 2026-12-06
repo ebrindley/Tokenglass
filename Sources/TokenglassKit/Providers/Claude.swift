@@ -58,7 +58,6 @@ public struct ClaudeProvider: UsageProvider {
         let outcome = ClaudeUsageCommand.interpret(result.output)
         switch outcome {
         case .usage(let text, let expiresAt):
-            state.recordVerifiedRun()
             // Kept before parsing: a quota line this build cannot read must not let the next
             // refresh start Claude Code during its renewal.
             state.recordExpiry(expiresAt)
@@ -73,7 +72,6 @@ public struct ClaudeProvider: UsageProvider {
             state.accept(reading)
             return reading
         case .signedOut:
-            state.recordVerifiedRun()
             throw .signedOut(for: .claude)
         case .modelRequest:
             state.lockOut(key: version)

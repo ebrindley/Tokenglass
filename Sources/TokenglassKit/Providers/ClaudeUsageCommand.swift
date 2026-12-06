@@ -119,7 +119,7 @@ final class ClaudeUsageState: @unchecked Sendable {
     /// also mean Claude Code was offline, so they pause rather than lock the version out.
     static let ambiguousPause: TimeInterval = 24 * 60 * 60
     static let expiryKey = "claudeCredentialExpiresAt"
-    /// Consecutive runs that prove neither a local answer nor a model request before the command pauses.
+    /// Runs within a day that prove neither a local answer nor a model request before the command pauses.
     static let ambiguousLimit = 3
     /// Claude Code renews its sign-in shortly before it expires; stay out of its way around that.
     static let renewalLead: TimeInterval = 10 * 60
@@ -156,27 +156,28 @@ final class ClaudeUsageState: @unchecked Sendable {
         }
     }
 
-    /// Counts one more ambiguous run; the command pauses for a day once the limit is reached.
+    /// Counts one more ambiguous run; the command pauses for a day once the limit is reached
+    /// within the past day. Verified runs in between do not reset the count, so a Claude Code
+    /// that answers only some of the time still runs ambiguously at most three times a day.
     /// Returns whether it is now paused.
     @discardableResult
     func recordAmbiguousRun(key: String, now: Date) -> Bool {
         lock.withLock {
             let stored = defaults.dictionary(forKey: Self.ambiguousKey)
-            let previous = stored?["key"] as? String == key ? (stored?["count"] as? Int ?? 0) : 0
-            let count = previous + 1
-            if count >= Self.ambiguousLimit {
+            let since = now.addingTimeInterval(-Self.ambiguousPause).timeIntervalSince1970
+            let previous = (stored?["key"] as? String == key ? stored?["runs"] as? [Double] ?? [] : []).filter { $0 > since }
+            let runs = previous + [now.timeIntervalSince1970]
+            if runs.count >= Self.ambiguousLimit {
                 defaults.set(["key": key, "until": now.addingTimeInterval(Self.ambiguousPause).timeIntervalSince1970],
                              forKey: Self.pausedKey)
                 defaults.removeObject(forKey: Self.ambiguousKey)
                 return true
             }
-            defaults.set(["key": key, "count": count], forKey: Self.ambiguousKey)
+            defaults.set(["key": key, "runs": runs], forKey: Self.ambiguousKey)
             return false
         }
     }
 
-    /// A verified local run (or a local sign-in answer) ends the streak.
-    func recordVerifiedRun() { lock.withLock { defaults.removeObject(forKey: Self.ambiguousKey) } }
 
     var lastReading: UsageReading? { lock.withLock { reading } }
 

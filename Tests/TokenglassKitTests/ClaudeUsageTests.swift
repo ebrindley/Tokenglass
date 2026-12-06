@@ -382,17 +382,25 @@ final class Output: @unchecked Sendable {
         await #expect(throws: paused) { try await restarted.fetch(interactive: false) }
     }
 
-    @Test func aVerifiedRunResetsTheAmbiguousStreak() async throws {
+    @Test func ambiguousRunsCountOverADayEvenWithGoodRunsBetween() async throws {
         let setup = try makeSetup(output: Data("not json".utf8))
         defer { cleanUp(setup) }
         for _ in 0..<2 { await #expect(throws: ProviderError.failed("Unexpected Claude response")) { try await setup.provider.fetch(interactive: false) } }
         setup.output.data = resultJSON()
         _ = try await setup.provider.fetch(interactive: false)
         setup.output.data = Data("not json".utf8)
-        for _ in 0..<2 { await #expect(throws: ProviderError.failed("Unexpected Claude response")) { try await setup.provider.fetch(interactive: false) } }
-        // Two more ambiguous runs after the reset are still below the limit; the third pauses.
+        // A good run in between does not reset the count: the third ambiguous run in a day pauses.
         await #expect(throws: paused) { try await setup.provider.fetch(interactive: false) }
-        #expect(setup.recorder.calls.count == 6)
+        #expect(setup.recorder.calls.count == 4)
+    }
+
+    @Test func ambiguousRunsOlderThanADayDoNotCount() async throws {
+        let setup = try makeSetup(output: Data("not json".utf8))
+        defer { cleanUp(setup) }
+        for _ in 0..<2 { await #expect(throws: ProviderError.failed("Unexpected Claude response")) { try await setup.provider.fetch(interactive: false) } }
+        setup.clock.now = setup.clock.now.addingTimeInterval(24 * 60 * 60 + 1)
+        await #expect(throws: ProviderError.failed("Unexpected Claude response")) { try await setup.provider.fetch(interactive: false) }
+        #expect(setup.recorder.calls.count == 3)
     }
 
     @Test(arguments: [
