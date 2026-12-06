@@ -206,5 +206,5 @@ command providers, 95% critical state, per-window thresholds, local-log cost est
   Antigravity, Cursor. It is stored as provider IDs in UserDefaults (`providerOrder`); an
   unknown or repeated ID is ignored and a provider missing from the list is added at the end
   in default order. The order changes only where cards appear; the menu bar still follows the
-  provider closest to its limit (a full tie goes to the earlier default provider), and
-  notifications are unchanged.
+  provider closest to its limit, and
+  notifications are unchanged: only `UsageEngine.cards` uses the order.

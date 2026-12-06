@@ -14,8 +14,6 @@ public enum ProviderID: String, Codable, CaseIterable, Sendable, Identifiable {
         return result
     }
 
-    var defaultRank: Int { Self.allCases.firstIndex(of: self) ?? Self.allCases.count }
-
     public var displayName: String {
         switch self {
         case .claude: "Claude"

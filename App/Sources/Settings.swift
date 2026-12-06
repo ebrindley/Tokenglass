@@ -65,8 +65,9 @@ struct SettingsView: View {
                 List {
                     ForEach(order) { id in
                         providerRow(id)
+                            .frame(height: Self.providerRowHeight)
                             .listRowSeparator(.hidden)
-                            .listRowInsets(EdgeInsets(top: 2, leading: 0, bottom: 2, trailing: 0))
+                            .listRowInsets(EdgeInsets())
                     }
                     .onMove { source, destination in
                         order.move(fromOffsets: source, toOffset: destination)
@@ -76,9 +77,18 @@ struct SettingsView: View {
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
                 .scrollDisabled(true)
-                .frame(height: providerListHeight)
+                .environment(\.defaultMinListRowHeight, Self.providerRowHeight)
+                .frame(height: Self.providerRowHeight * CGFloat(order.count))
                 Text("Drag to change the order of the cards.")
                     .font(.caption).foregroundStyle(.secondary)
+                ForEach(order.filter(needsCommandLineTool)) { id in
+                    HStack(alignment: .firstTextBaseline) {
+                        Text("\(id.displayName) is installed, but Tokenglass needs its command-line tool to show usage.")
+                            .font(.caption).foregroundStyle(.secondary)
+                        Spacer()
+                        Link("Install", destination: id.commandLineSetupURL).font(.caption)
+                    }
+                }
                 Text("Tools that aren't installed stay hidden either way.")
                     .font(.caption).foregroundStyle(.secondary)
             }
@@ -113,40 +123,28 @@ struct SettingsView: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
+    /// Every row is one line high so the list, which cannot scroll, always fits.
+    private static let providerRowHeight: CGFloat = 30
+
     private func providerRow(_ id: ProviderID) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Toggle(isOn: Binding(
-                    get: { !hidden.contains(id.rawValue) },
-                    set: { shown in
-                        if shown { hidden.remove(id.rawValue) } else { hidden.insert(id.rawValue) }
-                        UserDefaults.standard.set(hidden.sorted(), forKey: Prefs.hiddenProviders)
-                    }
-                )) {
-                    Label { Text(id.displayName) } icon: { ProviderLogo(id: id, size: 14) }
+        HStack {
+            Toggle(isOn: Binding(
+                get: { !hidden.contains(id.rawValue) },
+                set: { shown in
+                    if shown { hidden.remove(id.rawValue) } else { hidden.insert(id.rawValue) }
+                    UserDefaults.standard.set(hidden.sorted(), forKey: Prefs.hiddenProviders)
                 }
-                Spacer()
-                Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary)
+            )) {
+                Label { Text(id.displayName) } icon: { ProviderLogo(id: id, size: 14) }
             }
-            if needsCommandLineTool(id) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text("\(id.displayName) is installed, but Tokenglass needs its command-line tool to show usage.")
-                        .font(.caption).foregroundStyle(.secondary)
-                    Spacer()
-                    Link("Install", destination: id.commandLineSetupURL).font(.caption)
-                }
-            }
+            Spacer()
+            Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary)
         }
     }
 
     private func needsCommandLineTool(_ id: ProviderID) -> Bool {
         guard let snapshot = engine.snapshots[id] else { return false }
         return snapshot.desktopApp && !snapshot.available
-    }
-
-    /// The list does not scroll, so it needs room for every row, and for the wrapped hint under some.
-    private var providerListHeight: CGFloat {
-        order.reduce(0) { $0 + (needsCommandLineTool($1) ? 58 : 32) }
     }
 
     private func setLaunchAtLogin(_ enable: Bool) {

@@ -95,14 +95,14 @@ private func settle(_ condition: @MainActor () -> Bool) async {
     @Test func cardsFollowTheOrder() {
         let providers = ProviderID.allCases.map { StubProvider($0, result: .success(reading($0))) }
         let engine = UsageEngine(providers: providers)
-        #expect(engine.visible.map(\.provider) == [.claude, .codex, .antigravity, .cursor])
+        #expect(engine.cards.map(\.provider) == [.claude, .codex, .antigravity, .cursor])
 
         engine.order = [.cursor, .claude, .antigravity, .codex]
-        #expect(engine.visible.map(\.provider) == [.cursor, .claude, .antigravity, .codex])
-        #expect(engine.installed.map(\.provider) == [.cursor, .claude, .antigravity, .codex])
+        #expect(engine.cards.map(\.provider) == [.cursor, .claude, .antigravity, .codex])
+        #expect(engine.visible.map(\.provider) == ProviderID.allCases, "menu bar and notifications keep the default order")
 
         engine.enabled = [.codex, .cursor]
-        #expect(engine.visible.map(\.provider) == [.cursor, .codex])
+        #expect(engine.cards.map(\.provider) == [.cursor, .codex])
     }
 
     @Test func installingLaterShowsTheProviderOnTheNextRecheck() async {

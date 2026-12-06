@@ -26,7 +26,7 @@ struct UsagePanel: View {
                     // a fade at the bottom shows there is more below.
                     ScrollView(.vertical) {
                         VStack(alignment: .leading, spacing: 10) {
-                            ForEach(engine.visible, id: \.provider) { snapshot in
+                            ForEach(engine.cards, id: \.provider) { snapshot in
                                 ProviderCard(engine: engine, snapshot: snapshot, now: timeline.date)
                             }
                         }

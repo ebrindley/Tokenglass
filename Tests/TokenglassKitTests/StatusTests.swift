@@ -100,12 +100,6 @@ import Testing
         #expect(out.resetsAt == now.addingTimeInterval(2_520))
     }
 
-    @Test func overallTieDoesNotDependOnOrder() {
-        let tied = [snapshot(.cursor, remaining: [0.3]), snapshot(.codex, remaining: [0.3])]
-        #expect(OverallStatus.compute(tied, now: now, policy: policy).focus == .codex)
-        #expect(OverallStatus.compute(tied.reversed(), now: now, policy: policy).focus == .codex)
-    }
-
     @Test func savedOrderIsNormalised() {
         #expect(ProviderID.ordered([]) == ProviderID.allCases)
         #expect(ProviderID.ordered(["cursor", "bogus", "codex", "cursor"]) == [.cursor, .codex, .claude, .antigravity])

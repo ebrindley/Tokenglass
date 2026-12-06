@@ -143,10 +143,7 @@ public struct OverallStatus: Sendable, Equatable {
             if snapshot.observation != nil { lowest = min(lowest ?? 1, remaining) }
             if let current = best {
                 if status.severity > current.status.severity
-                    || (status.severity == current.status.severity && remaining < current.remaining)
-                    // A full tie goes to the earlier default provider, so the card order never changes the result.
-                    || (status.severity == current.status.severity && remaining == current.remaining
-                        && snapshot.provider.defaultRank < current.snapshot.provider.defaultRank) {
+                    || (status.severity == current.status.severity && remaining < current.remaining) {
                     best = (snapshot, status, remaining)
                 }
             } else {
