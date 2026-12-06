@@ -20,12 +20,12 @@ do throws(ProviderError) {
     let reading = try await provider.fetch(interactive: false)
     print("plan:", reading.planName ?? "-", "blocked:", reading.blocked)
     for window in reading.windows {
-        let left = window.remaining.map { "\(Int(($0 * 100).rounded()))% left" } ?? "?"
+        let left = window.remaining.map { "\(Int(((1 - $0) * 100).rounded()))% used" } ?? "?"
         let reset = window.note ?? window.resetsAt.map { "resets " + DurationText.reset($0, now: Date()) } ?? "-"
         print(" ", window.label, left, reset, window.limitReached ? "LIMIT" : "", "[\(window.display)]")
         for line in window.detail { print("     ", line) }
     }
-    for note in reading.notes { print(" ", note) }
+    for line in reading.lines + reading.notes { print(" ", line) }
 } catch {
     print("error:", error.message)
 }

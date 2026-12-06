@@ -55,7 +55,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
             let blocking = windows.filter { $0.limitReached || ($0.remaining ?? 1) <= 0 }
             let window = blocking.min { ($0.resetsAt ?? .distantFuture) < ($1.resetsAt ?? .distantFuture) }
             content.title = "\(id.displayName) is out"
-            content.body = [window.map { "\($0.label) limit reached." },
+            content.body = [window.map { "\($0.label)\($0.label.lowercased().hasSuffix("limit") ? "" : " limit") reached." },
                             window?.resetsAt.map { "Resets \(DurationText.reset($0, now: now))." }]
                 .compactMap { $0 }.joined(separator: " ")
             content.sound = .default
@@ -65,7 +65,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
             let usedUp = id == .cursor && (window?.remaining ?? 1) <= 0
             content.title = usedUp ? "\(id.displayName) included usage is used up" : "\(id.displayName) is running low"
             content.body = [usedUp ? window.map { "\($0.label): 100% of included usage." }
-                                   : window.map { "\(Int((($0.remaining ?? 0) * 100).rounded()))% of \($0.label.lowercased()) left." },
+                                   : window.map { "\($0.label): \(Int(((1 - ($0.remaining ?? 0)) * 100).rounded()))% used." },
                             window?.resetsAt.map { "Resets \(DurationText.reset($0, now: now))." }]
                 .compactMap { $0 }.joined(separator: " ")
         }

@@ -38,10 +38,14 @@ private var fable: [String: Any] { ["model": ["display_name": "Fable"], "surface
         }
         #expect(expiresAt != nil)
         let reading = try ClaudeDecoder.observation(reportJSON: data, planName: "Claude Ultra", now: utc("2026-12-06T15:00:00Z"))
-        #expect(reading.windows.map(\.label) == ["Weekly", "Fable"])
+        #expect(reading.windows.map(\.label) == ["Weekly limit", "Fable (up to 50% of weekly)"])
         #expect(reading.windows.map(\.id) == ["weekly_all", "weekly_scoped"])
-        #expect(reading.windows[1].display == .companion(of: "weekly_all"))
+        #expect(reading.windows[1].display == .bar)
         #expect(reading.windows.map(\.affectsProviderStatus) == [true, false])
+        // Fable's 12% of its allowance is 6% of the week: the light start of the weekly bar.
+        #expect(abs((reading.windows[0].lighterPart ?? 0) - 0.06) < 0.0001)
+        #expect(abs((reading.windows[1].lighterPart ?? 0) - 0.12) < 0.0001)
+        #expect(reading.windows[1].detail.isEmpty)
         #expect(abs((reading.windows[0].remaining ?? 0) - 0.73) < 0.0001)
         #expect(abs((reading.windows[0].resetsAt ?? .distantPast).timeIntervalSince(utc("2026-12-11T17:00:00Z")) - 0.1997) < 0.001)
         #expect(reading.notes.isEmpty)
@@ -120,8 +124,9 @@ private var fable: [String: Any] { ["model": ["display_name": "Fable"], "surface
             row("weekly_all", "weekly", 27),
             row("burst_all", "daily_burst", 5, resets: NSNull()),
         ]))
-        #expect(reading.windows.map(\.label) == ["5-hour", "Weekly", "Daily Burst"])
-        #expect(reading.windows.allSatisfy { $0.display == .bar && $0.affectsProviderStatus })
+        #expect(reading.windows.map(\.label) == ["5h limit", "Weekly limit", "Daily Burst"])
+        #expect(reading.windows.map(\.display) == [.companion(of: "weekly_all"), .bar, .bar])
+        #expect(reading.windows.allSatisfy { $0.affectsProviderStatus })
         #expect(reading.windows[2].resetsAt == nil)
         #expect(abs((reading.windows[0].remaining ?? 0) - 0.595) < 0.0001)
     }
@@ -133,7 +138,7 @@ private var fable: [String: Any] { ["model": ["display_name": "Fable"], "surface
             row("weekly_scoped", "weekly", 30, scope: ["workspace": ["name": "x"]]),
         ]))
         #expect(reading.windows.map(\.id) == ["weekly_scoped", "weekly_scoped-2", "weekly_scoped-3"])
-        #expect(reading.windows.map(\.label) == ["Weekly, Fable", "Weekly, Sonnet", "Weekly, Weekly (weekly scoped)"])
+        #expect(reading.windows.map(\.label) == ["Weekly limit, Fable", "Weekly limit, Sonnet", "Weekly limit, Weekly limit (weekly scoped)"])
         #expect(reading.windows.allSatisfy { $0.display == .bar && !$0.affectsProviderStatus })
     }
 
@@ -177,7 +182,7 @@ private var fable: [String: Any] { ["model": ["display_name": "Fable"], "surface
     ])
     func usageCreditsAreShownInTheirCurrency(extra: String, line: String) throws {
         let value = try JSONSerialization.jsonObject(with: Data(extra.utf8))
-        #expect(try decode(report(limits: [row("weekly_all", "weekly", 27)], extra: value)).notes == [line])
+        #expect(try decode(report(limits: [row("weekly_all", "weekly", 27)], extra: value)).lines == [line])
     }
 
     @Test(arguments: [
@@ -191,7 +196,7 @@ private var fable: [String: Any] { ["model": ["display_name": "Fable"], "surface
     func creditsThatAreOffOrOddAreLeftOutWithoutBreakingTheBars(extra: String) throws {
         let value = try JSONSerialization.jsonObject(with: Data(extra.utf8))
         let reading = try decode(report(limits: [row("weekly_all", "weekly", 27)], extra: value))
-        #expect(reading.notes.isEmpty)
+        #expect(reading.lines.isEmpty)
         #expect(reading.windows.count == 1)
     }
 }

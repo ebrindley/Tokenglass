@@ -173,21 +173,27 @@ public enum CursorDecoder {
         let models = modelCosts(modelsJSON, cursorModels: cursorModels)
         let own = models.filter(\.isCursorModel), other = models.filter { !$0.isCursorModel }
 
-        // These are pools of included usage. A full pool shows 0% left (orange); Cursor keeps
+        // These are pools of included usage. A full pool shows 100% used (orange); Cursor keeps
         // working, billing on-demand or slowing down, so it is never reported as blocking.
         func pool(_ id: String, _ label: String, _ used: Double) -> UsageWindow {
             .fromUsedPercent(id: id, label: label, usedPercent: used, resetsAt: reset,
                              detail: used >= 100 ? [includedUsedUp] : [])
         }
         var windows: [UsageWindow] = []
-        if let auto = percent("autoPercentUsed") { windows.append(pool("auto", "Cursor models", auto)) }
-        if let api = percent("apiPercentUsed") { windows.append(pool("api", "Other models", api)) }
+        if let auto = percent("autoPercentUsed") { windows.append(pool("auto", "Cursor Models", auto)) }
+        if let api = percent("apiPercentUsed") { windows.append(pool("api", "Other Models", api)) }
         if windows.isEmpty, let total = percent("totalPercentUsed") { windows.append(pool("total", "Monthly", total)) }
 
+        // Each model's tokens and its share of its group's usage. Cursor's pools are measured in
+        // spend, so the share is of the group's spend.
         var notes: [String] = []
         for (title, list) in [("Cursor models", own), ("Other models", other)] where !list.isEmpty {
+            let total = list.reduce(0) { $0 + $1.cents }
             notes.append(title + ":")
-            notes += list.map { "  \($0.name) · \(dollars($0.cents)) · \(tokens($0.tokens)) tokens" }
+            notes += list.map { model in
+                let share = total > 0 ? " · \(Int((model.cents / total * 100).rounded()))%" : ""
+                return "  \(model.name) · \(tokens(model.tokens)) tokens" + share
+            }
         }
         if let spent = (usage["totalSpend"] as? NSNumber)?.doubleValue,
            let included = (usage["includedSpend"] as? NSNumber)?.doubleValue {
@@ -195,18 +201,15 @@ public enum CursorDecoder {
             notes.append("This cycle: \(dollars(spent)) used, \(dollars(included)) included"
                          + (bonus > 0 ? ", the rest covered by Cursor's bonus usage" : ""))
         }
-        // Shown under the last bar so it is visible without opening More.
-        if let onDemand = onDemandLine(root["spendLimitUsage"]) {
-            if windows.isEmpty { notes.insert(onDemand, at: 0) } else { windows[windows.count - 1].detail.append(onDemand) }
-        }
+        let onDemand = onDemandLine(root["spendLimitUsage"])
         return UsageReading(provider: .cursor, planName: cliPlanName ?? planName(planJSON: planJSON), observedAt: now,
-                            windows: windows, notes: notes)
+                            windows: windows, lines: onDemand.map { [$0] } ?? [], notes: notes)
     }
 
     /// What the notification and card say when a pool is full but Cursor is not blocked.
     public static let includedUsedUp = "Included usage used up"
 
-    /// "On-demand: $40.36 of $50.00 left" from the spending limit, when the limit and the amount
+    /// "On-demand: $9.64 of $50.00 used" from the spending limit, when the limit and the amount
     /// left are both reported. Enterprise sends the cent values as quoted integers.
     static func onDemandLine(_ value: Any?) -> String? {
         guard let spend = value as? [String: Any], let type = spend["limitType"] as? String else { return nil }
@@ -217,7 +220,7 @@ public enum CursorDecoder {
         default: return nil
         }
         guard let limit = cents(spend[prefix + "Limit"]), let left = cents(spend[prefix + "Remaining"]) else { return nil }
-        return "On-demand: \(dollars(left)) of \(dollars(limit)) left"
+        return "On-demand: \(dollars(max(limit - left, 0))) of \(dollars(limit)) used"
     }
 
     /// Whole or fractional cents as a JSON number or a numeric string; booleans, NaN and

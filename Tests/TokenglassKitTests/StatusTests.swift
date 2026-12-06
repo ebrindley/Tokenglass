@@ -113,7 +113,7 @@ import Testing
         let soon = now.addingTimeInterval(92 * 60)
         #expect(DurationText.reset(soon, now: now, timeZone: zone, locale: locale) == "in 1h 32m (10:32\u{202F}PM EST)")
         let later = ISO8601DateFormatter().date(from: "2026-12-11T17:00:00Z")!
-        #expect(DurationText.reset(later, now: now, timeZone: zone, locale: locale) == "Fri, 12:00\u{202F}PM EST (5d 15h)")
+        #expect(DurationText.reset(later, now: now, timeZone: zone, locale: locale) == "in 5d 15h (Fri, 12:00\u{202F}PM EST)")
     }
 }
 

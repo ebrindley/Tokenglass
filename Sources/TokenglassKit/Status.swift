@@ -160,7 +160,7 @@ public struct OverallStatus: Sendable, Equatable {
 
 public enum DurationText {
     /// Reset time in the user's own time zone, which the sources report in UTC:
-    /// "in 1h 32m (4:59 PM PST)" within a day, otherwise "Fri 9:00 AM PST (6d 3h)".
+    /// Time left first, then the local clock: "in 1h 32m (4:59 PM PST)", "in 6d 3h (Fri 9:00 AM PST)".
     public static func reset(_ date: Date, now: Date, timeZone: TimeZone = .current, locale: Locale = .current) -> String {
         let formatter = DateFormatter()
         formatter.timeZone = timeZone
@@ -168,7 +168,7 @@ public enum DurationText {
         let soon = date.timeIntervalSince(now) < 86_400
         formatter.setLocalizedDateFormatFromTemplate(soon ? "jmmz" : "EEEjmmz")
         let clock = formatter.string(from: date)
-        return soon ? "in \(short(until: date, now: now)) (\(clock))" : "\(clock) (\(short(until: date, now: now)))"
+        return "in \(short(until: date, now: now)) (\(clock))"
     }
 
     /// "42m", "3h 12m", "3d 4h".

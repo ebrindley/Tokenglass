@@ -5,6 +5,8 @@ import TokenglassKit
 /// The menu content: header, one card per provider, footer.
 struct UsagePanel: View {
     let engine: UsageEngine
+    @State private var cardsHeight: CGFloat = 0
+    @State private var moreBelow = false
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { timeline in
@@ -19,9 +21,34 @@ struct UsagePanel: View {
                     }
                     .frame(maxWidth: .infinity, minHeight: 60)
                 } else {
-                    ForEach(engine.visible, id: \.provider) { snapshot in
-                        ProviderCard(engine: engine, snapshot: snapshot, now: timeline.date)
+                    // The cards scroll when they are taller than the screen leaves room for. The
+                    // scroll bar stays hidden even with a mouse (whose wide bar crowded the cards);
+                    // a fade at the bottom shows there is more below.
+                    ScrollView(.vertical) {
+                        VStack(alignment: .leading, spacing: 10) {
+                            ForEach(engine.visible, id: \.provider) { snapshot in
+                                ProviderCard(engine: engine, snapshot: snapshot, now: timeline.date)
+                            }
+                        }
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { cardsHeight = $0 }
                     }
+                    .scrollIndicators(.never)
+                    .scrollBounceBehavior(.basedOnSize)
+                    .onScrollGeometryChange(for: Bool.self) { geometry in
+                        geometry.contentOffset.y + geometry.containerSize.height < geometry.contentSize.height - 2
+                    } action: { _, below in
+                        moreBelow = below
+                    }
+                    .mask {
+                        VStack(spacing: 0) {
+                            Rectangle()
+                            LinearGradient(colors: [.black, moreBelow ? .clear : .black], startPoint: .top, endPoint: .bottom)
+                                .frame(height: 28)
+                        }
+                    }
+                    .frame(height: min(cardsHeight, maxCardsHeight))
+                    // The panel takes its new height at once rather than sliding to it.
+                    .transaction { $0.animation = nil }
                 }
                 Divider()
                 UpdateLine()
@@ -36,6 +63,13 @@ struct UsagePanel: View {
             .padding(14)
             .frame(width: 340)
         }
+    }
+}
+
+extension UsagePanel {
+    /// The screen's height less the menu bar, the panel's header and footer, and some margin.
+    var maxCardsHeight: CGFloat {
+        max((NSScreen.main?.visibleFrame.height ?? 800) - 180, 200)
     }
 }
 
@@ -110,7 +144,7 @@ private struct Header: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Tokenglass").font(.headline)
                 if let updated = engine.lastUpdated {
-                    Text("Updated \(DurationText.ago(updated, now: now))").font(.caption).foregroundStyle(.tertiary)
+                    Text("Updated \(DurationText.ago(updated, now: now))").font(.caption).foregroundStyle(.secondary)
                 }
             }
             Spacer()
@@ -135,7 +169,11 @@ struct ProviderCard: View {
     var body: some View {
         let status = engine.status(of: snapshot.provider)
         let reading = snapshot.observation
-        let main = reading.map { StatusEvaluator.statusWindows($0, now: now) }?.filter { $0.remaining != nil }
+        // The headline is the bars' number (the weekly limit); lines under a bar, such as the
+        // 5-hour limit, show their own number and still colour the card. Everything reads as
+        // the share used, the way Claude, Cursor and most meters show it.
+        let counted = reading.map { StatusEvaluator.statusWindows($0, now: now) }?.filter { $0.remaining != nil } ?? []
+        let main = (counted.contains { $0.display == .bar } ? counted.filter { $0.display == .bar } : counted)
             .min { ($0.remaining ?? 1) < ($1.remaining ?? 1) }
 
         VStack(alignment: .leading, spacing: 6) {
@@ -148,9 +186,15 @@ struct ProviderCard: View {
                 }
                 Spacer()
                 if let remaining = main?.remaining {
-                    Text("\(Int((remaining * 100).rounded()))% left")
-                        .font(.title3.monospacedDigit().weight(.semibold))
-                        .foregroundStyle(status == .ok ? Color.primary : status.color)
+                    // A symbol carries the warning, so the number keeps full contrast. When a limit
+                    // other than the bar's has run out, such as the 5-hour one, the headline names it.
+                    let blocker = counted.first { $0.limitReached && $0.id != main?.id }
+                    HStack(spacing: 4) {
+                        StatusSymbol(status: status).font(.callout)
+                        Text(main?.limitReached == true ? "Limit reached"
+                             : blocker.map { UsedText.reached($0.label) } ?? "\(UsedText.percent(remaining)) used")
+                            .font(.title3.monospacedDigit().weight(.semibold))
+                    }
                 } else if engine.refreshing.contains(snapshot.provider) {
                     ProgressView().controlSize(.small)
                 }
@@ -165,9 +209,10 @@ struct ProviderCard: View {
             }
             ForEach(bars) { window in
                 VStack(alignment: .leading, spacing: 2) {
-                    WindowRow(window: window, status: windowStatus(window), now: now)
+                    WindowRow(window: window, status: windowStatus(window), now: now,
+                              colors: VendorColors(provider: snapshot.provider, second: window.id != bars.first?.id))
                     ForEach(live.filter { $0.display == .companion(of: window.id) }) { companion in
-                        CompanionLine(window: companion, parentReset: window.resetsAt, now: now)
+                        CompanionLine(window: companion, status: windowStatus(companion), parentReset: window.resetsAt, now: now)
                     }
                     ForEach(window.detail, id: \.self) { line in
                         Text(line).font(.caption2).foregroundStyle(.secondary)
@@ -197,21 +242,21 @@ struct ProviderCard: View {
                 }
             }
 
+            // More holds usage, credits and resets, and appears only when there is any.
             let extra = live.filter { $0.display == .more }
-            if reading != nil {
-                DisclosureGroup(isExpanded: $expanded) {
+            if let reading, !(extra.isEmpty && reading.lines.isEmpty && reading.notes.isEmpty) {
+                DisclosureGroup(isExpanded: $expanded.animation(nil)) {
                     VStack(alignment: .leading, spacing: 6) {
                         ForEach(extra) { window in
-                            WindowRow(window: window, status: windowStatus(window), now: now)
+                            WindowRow(window: window, status: windowStatus(window), now: now,
+                                      colors: VendorColors(provider: snapshot.provider, second: true))
                         }
-                        ForEach(reading?.notes ?? [], id: \.self) { note in
+                        ForEach(reading.lines + reading.notes, id: \.self) { note in
                             Text(note).font(.caption).foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
-                        if let observed = reading?.observedAt {
-                            Text("Read \(DurationText.ago(observed, now: now))")
-                                .font(.caption2).foregroundStyle(.tertiary)
-                        }
+                        Text("Read \(DurationText.ago(reading.observedAt, now: now))")
+                            .font(.caption2).foregroundStyle(.secondary)
                     }
                     .padding(.top, 4)
                 } label: {
@@ -245,6 +290,7 @@ private struct WindowRow: View {
     let window: UsageWindow
     let status: ProviderStatus
     let now: Date
+    let colors: VendorColors
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
@@ -255,11 +301,15 @@ private struct WindowRow: View {
                     .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
             }
             GeometryReader { proxy in
+                let used = CGFloat(1 - (window.remaining ?? 1))
+                let lighter = min(CGFloat(window.lighterPart ?? 0), used)
                 ZStack(alignment: .leading) {
-                    Capsule().fill(.quaternary)
-                    Capsule()
-                        .fill(barColor)
-                        .frame(width: proxy.size.width * CGFloat(window.remaining ?? 0))
+                    Capsule().fill(Color(nsColor: .tokenglassTrack))
+                    HStack(spacing: 0) {
+                        Rectangle().fill(status == .ok ? colors.light : barColor.opacity(0.45)).frame(width: proxy.size.width * lighter)
+                        Rectangle().fill(barColor).frame(width: proxy.size.width * (used - lighter))
+                    }
+                    .clipShape(Capsule())
                 }
             }
             .frame(height: 6)
@@ -273,7 +323,7 @@ private struct WindowRow: View {
     }
 
     var percentText: String {
-        window.remaining.map { "\(Int(($0 * 100).rounded()))%" } ?? ""
+        window.limitReached ? "Limit reached" : window.remaining.map { "\(UsedText.percent($0)) used" } ?? ""
     }
 
     var barColor: Color {
@@ -281,7 +331,70 @@ private struct WindowRow: View {
         case .low: .orange
         case .out: .red
         case .stale, .noData: .gray
-        default: .green
+        default: colors.bar
+        }
+    }
+}
+
+/// Each vendor's own bar colours, sampled from its usage page: the card's first bar takes the
+/// main colour and any later bar the second one. Low and out still show orange and red.
+struct VendorColors {
+    let provider: ProviderID
+    /// A bar after the card's first.
+    let second: Bool
+
+    var bar: Color { second ? light : main }
+
+    var main: Color {
+        switch provider {
+        case .claude: .vendor(0x2C92E6, contrastLight: 0x1F7BD0, contrastDark: 0x5BB0F5)
+        case .cursor: .vendor(0x93B1CC, contrastLight: 0x6A8CAE, contrastDark: 0xB3CBE0)
+        case .antigravity: .vendor(0x75A661, contrastLight: 0x5E9149, contrastDark: 0x8CC277)
+        // ChatGPT's near-black bar; near-white on a dark background, where black would vanish.
+        case .codex: .vendor(0x222529, dark: 0xECECEC, contrastLight: 0x222529, contrastDark: 0xECECEC)
+        }
+    }
+
+    /// Claude's Fable blue, Cursor's Other Models grey, a lighter Antigravity green.
+    var light: Color {
+        switch provider {
+        case .claude: .vendor(0x7BBBF4, contrastLight: 0x4C9BE8, contrastDark: 0xA6D2FA)
+        case .cursor: .vendor(0x7E7E7E, contrastLight: 0x6E6E6E, contrastDark: 0x9A9A9A)
+        case .antigravity: .vendor(0xA8CC99, contrastLight: 0x76A85F, contrastDark: 0xC4E0B8)
+        case .codex: main.opacity(0.45)
+        }
+    }
+}
+
+extension Color {
+    /// A vendor colour with the deeper (light mode) and brighter (dark mode) shades used when
+    /// Increase Contrast is on.
+    static func vendor(_ light: UInt32, dark: UInt32? = nil, contrastLight: UInt32, contrastDark: UInt32) -> Color {
+        Color(nsColor: NSColor(name: nil) { appearance in
+            switch appearance.bestMatch(from: [.aqua, .darkAqua, .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua]) {
+            case .darkAqua: NSColor(hex: dark ?? light)
+            case .accessibilityHighContrastAqua: NSColor(hex: contrastLight)
+            case .accessibilityHighContrastDarkAqua: NSColor(hex: contrastDark)
+            default: NSColor(hex: light)
+            }
+        })
+    }
+}
+
+extension NSColor {
+    convenience init(hex: UInt32, alpha: CGFloat = 1) {
+        self.init(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
+                  blue: CGFloat(hex & 0xFF) / 255, alpha: alpha)
+    }
+
+    /// The empty part of a bar: near-white in light mode, so pale bars such as Fable's and
+    /// Cursor's stand out from it; a faint white in dark mode, stronger with Increase Contrast.
+    static let tokenglassTrack = NSColor(name: nil) { appearance in
+        switch appearance.bestMatch(from: [.aqua, .darkAqua, .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua]) {
+        case .darkAqua: NSColor(white: 1, alpha: 0.10)
+        case .accessibilityHighContrastDarkAqua: NSColor(white: 1, alpha: 0.22)
+        case .accessibilityHighContrastAqua: NSColor(white: 1, alpha: 1)
+        default: NSColor(white: 1, alpha: 0.9)
         }
     }
 }
@@ -309,23 +422,53 @@ private struct SignInNotice: View {
     }
 }
 
-/// The second limit of a group, as one line under its bar: "weekly 99% · resets Fri 1:59 PM PST (6d 20h)".
+/// "62%" for a window with 38% left.
+enum UsedText {
+    static func percent(_ remaining: Double) -> String { "\(Int(((1 - remaining) * 100).rounded()))%" }
+
+    /// "5h limit reached"; "Fable limit reached" for a label that does not name a limit.
+    static func reached(_ label: String) -> String {
+        label.lowercased().hasSuffix("limit") ? "\(label) reached" : "\(label) limit reached"
+    }
+}
+
+/// Orange warning triangle when running low, red cross when out: the warning never rests on
+/// colour alone.
+private struct StatusSymbol: View {
+    let status: ProviderStatus
+
+    var body: some View {
+        switch status {
+        case .low: Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+            .accessibilityLabel("Running low")
+        case .out: Image(systemName: "xmark.octagon.fill").foregroundStyle(.red)
+            .accessibilityLabel("Limit reached")
+        default: EmptyView()
+        }
+    }
+}
+
+/// A second limit under a bar, as one line: "5h limit 13% used · resets in 11m (2:15 PM PST)".
 private struct CompanionLine: View {
     let window: UsageWindow
-    /// The bar's own reset; the companion repeats its reset only when it differs.
+    let status: ProviderStatus
+    /// The bar's own reset; the line repeats its reset only when it differs.
     var parentReset: Date?
     let now: Date
 
     var body: some View {
-        let label = window.label.prefix(1).uppercased() + window.label.dropFirst()
-        let amount = window.limitReached ? " limit reached"
-            : ": " + (window.remaining.map { "\(Int(($0 * 100).rounded()))% left" } ?? "?")
         let sameReset = window.resetsAt.flatMap { own in parentReset.map { abs(own.timeIntervalSince($0)) < 60 } } ?? false
-        let reset = sameReset ? "" : window.resetsAt.map { " · resets \(DurationText.reset($0, now: now))" } ?? ""
-        Text("\(label)\(amount)\(reset)")
-            .font(.caption2.monospacedDigit())
-            .fixedSize(horizontal: false, vertical: true)
-            .foregroundStyle(window.limitReached ? Color.red : Color.secondary)
+        let head = window.limitReached ? UsedText.reached(window.label)
+            : [window.label, window.remaining.map { "\(UsedText.percent($0)) used" }].compactMap { $0 }.joined(separator: " ")
+        let reset = sameReset ? nil : window.resetsAt.map { "resets \(DurationText.reset($0, now: now))" }
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            StatusSymbol(status: status)
+            Text(([head] + [reset].compactMap { $0 }).joined(separator: " · "))
+                .foregroundStyle(status == .ok ? Color.secondary : Color.primary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.caption.monospacedDigit())
+        .accessibilityElement(children: .combine)
     }
 }
 

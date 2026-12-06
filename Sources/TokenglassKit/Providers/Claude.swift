@@ -167,29 +167,48 @@ public enum ClaudeDecoder {
             ids.append(id)
             if !row.scoped, parents[row.group] == nil { parents[row.group] = id }
         }
-        let windows = zip(parsed, ids).map { row, id -> UsageWindow in
+        let weeklyBar = parents["weekly"]
+        var windows = zip(parsed, ids).map { row, id -> UsageWindow in
             let group = groupLabel(row.group)
             guard row.scoped else {
+                // The 5-hour limit is a line under the weekly bar; it still counts for status.
+                if row.group == "session", let weeklyBar {
+                    return .fromUsedPercent(id: id, label: "5h limit", usedPercent: row.used, resetsAt: row.reset,
+                                            limitReached: row.used >= 100, display: .companion(of: weeklyBar))
+                }
                 return .fromUsedPercent(id: id, label: group, usedPercent: row.used, resetsAt: row.reset, limitReached: row.used >= 100)
             }
-            // A scope this build cannot name is still shown, but only as detail.
+            // A model's own limit, such as Fable, is its own bar under the overall one. Other models
+            // still work when it runs out, so it never colours the card.
             let name = row.scope ?? group + " (" + row.kind.replacingOccurrences(of: "_", with: " ") + ")"
-            let parent = row.scope == nil ? nil : parents[row.group]
-            return .fromUsedPercent(id: id, label: parent == nil ? "\(group), \(name)" : name, usedPercent: row.used,
-                                    resetsAt: row.reset, limitReached: row.used >= 100,
-                                    display: parent.map { .companion(of: $0) } ?? .bar, affectsProviderStatus: false)
+            let underParent = row.scope != nil && parents[row.group] != nil
+            return .fromUsedPercent(id: id, label: underParent ? name : "\(group), \(name)", usedPercent: row.used,
+                                    resetsAt: row.reset, limitReached: row.used >= 100, affectsProviderStatus: false)
+        }
+        // Fable's share of the weekly limit is drawn lighter at the start of the weekly bar, and
+        // Fable's own bar is all light, as on Anthropic's usage page.
+        if let weeklyBar, let fable = zip(parsed, windows.indices).first(where: { $0.0.group == "weekly" && $0.0.scope == "Fable" }),
+           let parent = windows.firstIndex(where: { $0.id == weeklyBar }) {
+            let fableUsed = min(max(fable.0.used, 0), 100) / 100
+            windows[fable.1].lighterPart = fableUsed
+            windows[fable.1].label += " (up to \(Int((fableShareOfWeekly * 100).rounded()))% of weekly)"
+            windows[parent].lighterPart = min(fableUsed * fableShareOfWeekly, 1 - (windows[parent].remaining ?? 1))
         }
         let credits = usageCreditsLine(rateLimits["extra_usage"], locale: locale)
         return UsageReading(provider: .claude, planName: planName, observedAt: now, windows: windows,
-                            notes: credits.map { [$0] } ?? [])
+                            lines: credits.map { [$0] } ?? [])
     }
 
-    /// "session" -> "5-hour", "weekly" -> "Weekly", anything new -> its words, capitalised.
+    /// Fable can use up to half of the weekly limit, so all of Fable's allowance is 50% of the
+    /// week. Anthropic's usage page states this; Claude Code's report does not carry it.
+    static let fableShareOfWeekly = 0.5
+
+    /// "session" -> "5h limit", "weekly" -> "Weekly limit", the names Codex and agy use; anything new -> its words, capitalised.
     static func groupLabel(_ group: String) -> String {
         switch group {
-        case "session", "five_hour": "5-hour"
-        case "weekly": "Weekly"
-        case "monthly": "Monthly"
+        case "session", "five_hour": "5h limit"
+        case "weekly": "Weekly limit"
+        case "monthly": "Monthly limit"
         default: group.replacingOccurrences(of: "_", with: " ").capitalized
         }
     }

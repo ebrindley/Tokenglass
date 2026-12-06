@@ -72,6 +72,9 @@ public struct UsageWindow: Sendable, Equatable, Identifiable {
     /// False for a limit on one model or surface: it is shown, but the provider's headline,
     /// colour, menu bar and notifications follow only the limits that cover everything.
     public var affectsProviderStatus: Bool
+    /// The start of the bar drawn in a lighter shade, as a share of the whole limit: the part of
+    /// Claude's weekly limit that Fable used, or all of Fable's own bar.
+    public var lighterPart: Double?
 
     public enum Display: Sendable, Equatable {
         /// Its own bar on the card.
@@ -110,15 +113,19 @@ public struct UsageReading: Sendable, Equatable {
     public var windows: [UsageWindow]
     /// The source confirms ordinary use is blocked (not just a window at 0%).
     public var blocked: Bool
-    /// Extra detail lines for the expanded card, e.g. a credit balance.
+    /// Lines shown on the card under the bars, such as limit resets and a credit balance.
+    public var lines: [String]
+    /// Extra detail lines for the expanded card.
     public var notes: [String]
 
-    public init(provider: ProviderID, planName: String?, observedAt: Date, windows: [UsageWindow], blocked: Bool = false, notes: [String] = []) {
+    public init(provider: ProviderID, planName: String?, observedAt: Date, windows: [UsageWindow], blocked: Bool = false,
+                lines: [String] = [], notes: [String] = []) {
         self.provider = provider
         self.planName = planName
         self.observedAt = observedAt
         self.windows = windows
         self.blocked = blocked
+        self.lines = lines
         self.notes = notes
     }
 
