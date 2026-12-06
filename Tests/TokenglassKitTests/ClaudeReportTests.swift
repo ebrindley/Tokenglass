@@ -45,7 +45,8 @@ private var fable: [String: Any] { ["model": ["display_name": "Fable"], "surface
         // Fable's 12% of its allowance is 6% of the week: the light start of the weekly bar.
         #expect(abs((reading.windows[0].lighterPart ?? 0) - 0.06) < 0.0001)
         #expect(abs((reading.windows[1].lighterPart ?? 0) - 0.12) < 0.0001)
-        #expect(reading.windows[1].detail == ["6% of your weekly limit"])
+        #expect(reading.windows[1].subtitle == "Up to 50% of your weekly limit")
+        #expect(reading.windows[1].detail.isEmpty)
         #expect(abs((reading.windows[0].remaining ?? 0) - 0.73) < 0.0001)
         #expect(abs((reading.windows[0].resetsAt ?? .distantPast).timeIntervalSince(utc("2026-12-11T17:00:00Z")) - 0.1997) < 0.001)
         #expect(reading.notes.isEmpty)

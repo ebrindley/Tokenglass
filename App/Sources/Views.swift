@@ -5,6 +5,7 @@ import TokenglassKit
 /// The menu content: header, one card per provider, footer.
 struct UsagePanel: View {
     let engine: UsageEngine
+    @State private var cardsHeight: CGFloat = 0
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { timeline in
@@ -19,9 +20,17 @@ struct UsagePanel: View {
                     }
                     .frame(maxWidth: .infinity, minHeight: 60)
                 } else {
-                    ForEach(engine.visible, id: \.provider) { snapshot in
-                        ProviderCard(engine: engine, snapshot: snapshot, now: timeline.date)
+                    // The cards scroll when they are taller than the screen leaves room for.
+                    ScrollView(.vertical) {
+                        VStack(alignment: .leading, spacing: 10) {
+                            ForEach(engine.visible, id: \.provider) { snapshot in
+                                ProviderCard(engine: engine, snapshot: snapshot, now: timeline.date)
+                            }
+                        }
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { cardsHeight = $0 }
                     }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .frame(height: min(cardsHeight, maxCardsHeight))
                 }
                 Divider()
                 UpdateLine()
@@ -36,6 +45,13 @@ struct UsagePanel: View {
             .padding(14)
             .frame(width: 340)
         }
+    }
+}
+
+extension UsagePanel {
+    /// The screen's height less the menu bar, the panel's header and footer, and some margin.
+    var maxCardsHeight: CGFloat {
+        max((NSScreen.main?.visibleFrame.height ?? 800) - 180, 200)
     }
 }
 
@@ -187,11 +203,6 @@ struct ProviderCard: View {
                 }
             }
 
-            ForEach(reading?.lines ?? [], id: \.self) { line in
-                Text(line).font(.caption).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
             if reading?.windows.isEmpty == true {
                 Text("\(snapshot.provider.displayName) reported no limits").font(.caption).foregroundStyle(.secondary)
             }
@@ -213,22 +224,21 @@ struct ProviderCard: View {
                 }
             }
 
+            // More holds usage, credits and resets, and appears only when there is any.
             let extra = live.filter { $0.display == .more }
-            if reading != nil {
+            if let reading, !(extra.isEmpty && reading.lines.isEmpty && reading.notes.isEmpty) {
                 DisclosureGroup(isExpanded: $expanded) {
                     VStack(alignment: .leading, spacing: 6) {
                         ForEach(extra) { window in
                             WindowRow(window: window, status: windowStatus(window), now: now,
                                       colors: VendorColors(provider: snapshot.provider, second: true))
                         }
-                        ForEach(reading?.notes ?? [], id: \.self) { note in
+                        ForEach(reading.lines + reading.notes, id: \.self) { note in
                             Text(note).font(.caption).foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
-                        if let observed = reading?.observedAt {
-                            Text("Read \(DurationText.ago(observed, now: now))")
-                                .font(.caption2).foregroundStyle(.secondary)
-                        }
+                        Text("Read \(DurationText.ago(reading.observedAt, now: now))")
+                            .font(.caption2).foregroundStyle(.secondary)
                     }
                     .padding(.top, 4)
                 } label: {
@@ -271,6 +281,9 @@ private struct WindowRow: View {
                 Spacer()
                 Text(window.note ?? percentText)
                     .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            }
+            if let subtitle = window.subtitle {
+                Text(subtitle).font(.caption2).foregroundStyle(.secondary)
             }
             GeometryReader { proxy in
                 let used = CGFloat(1 - (window.remaining ?? 1))

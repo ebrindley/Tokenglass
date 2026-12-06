@@ -70,6 +70,9 @@ func fixture(_ name: String, extension ext: String = "json") throws -> Data {
         let other = try #require(obs.notes.firstIndex(of: "Other models:"))
         #expect(own < other)
         #expect(obs.notes[own + 1].hasPrefix("  Composer 2.5"))
+        // Tokens and each model's share of its group, no dollars.
+        let rows = obs.notes.filter { $0.hasPrefix("  ") }
+        #expect(rows.allSatisfy { $0.contains(" tokens · ") && $0.hasSuffix("%") && !$0.contains("$") })
     }
 
     private func usage(pools: String = #""autoPercentUsed":100,"apiPercentUsed":42.5"#, spend: String? = nil) -> Data {
@@ -103,7 +106,7 @@ func fixture(_ name: String, extension ext: String = "json") throws -> Data {
     ])
     func onDemandLineFromSpendLimit(spend: String, line: String) throws {
         let obs = try CursorDecoder.observation(usageJSON: usage(spend: spend), planJSON: nil, now: Date())
-        #expect(obs.windows.last?.detail.last == line)
+        #expect(obs.lines == [line])
     }
 
     @Test(arguments: [
@@ -118,7 +121,7 @@ func fixture(_ name: String, extension ext: String = "json") throws -> Data {
     func noOnDemandLineWithoutLimitAndRemaining(spend: String) throws {
         let obs = try CursorDecoder.observation(usageJSON: usage(spend: spend), planJSON: nil, now: Date())
         #expect(!obs.windows.flatMap(\.detail).contains { $0.hasPrefix("On-demand") })
-        #expect(!obs.notes.contains { $0.hasPrefix("On-demand") })
+        #expect(obs.lines.isEmpty)
     }
 
     @Test func planNameComesFromTheCLIWhenItAnswers() throws {

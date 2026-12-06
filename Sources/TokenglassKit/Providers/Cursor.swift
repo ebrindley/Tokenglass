@@ -184,10 +184,16 @@ public enum CursorDecoder {
         if let api = percent("apiPercentUsed") { windows.append(pool("api", "Other Models", api)) }
         if windows.isEmpty, let total = percent("totalPercentUsed") { windows.append(pool("total", "Monthly", total)) }
 
+        // Each model's tokens and its share of its group's usage. Cursor's pools are measured in
+        // spend, so the share is of the group's spend.
         var notes: [String] = []
         for (title, list) in [("Cursor models", own), ("Other models", other)] where !list.isEmpty {
+            let total = list.reduce(0) { $0 + $1.cents }
             notes.append(title + ":")
-            notes += list.map { "  \($0.name) · \(dollars($0.cents)) · \(tokens($0.tokens)) tokens" }
+            notes += list.map { model in
+                let share = total > 0 ? " · \(Int((model.cents / total * 100).rounded()))%" : ""
+                return "  \(model.name) · \(tokens(model.tokens)) tokens" + share
+            }
         }
         if let spent = (usage["totalSpend"] as? NSNumber)?.doubleValue,
            let included = (usage["includedSpend"] as? NSNumber)?.doubleValue {
@@ -195,12 +201,9 @@ public enum CursorDecoder {
             notes.append("This cycle: \(dollars(spent)) used, \(dollars(included)) included"
                          + (bonus > 0 ? ", the rest covered by Cursor's bonus usage" : ""))
         }
-        // Shown under the last bar so it is visible without opening More.
-        if let onDemand = onDemandLine(root["spendLimitUsage"]) {
-            if windows.isEmpty { notes.insert(onDemand, at: 0) } else { windows[windows.count - 1].detail.append(onDemand) }
-        }
+        let onDemand = onDemandLine(root["spendLimitUsage"])
         return UsageReading(provider: .cursor, planName: cliPlanName ?? planName(planJSON: planJSON), observedAt: now,
-                            windows: windows, notes: notes)
+                            windows: windows, lines: onDemand.map { [$0] } ?? [], notes: notes)
     }
 
     /// What the notification and card say when a pool is full but Cursor is not blocked.
