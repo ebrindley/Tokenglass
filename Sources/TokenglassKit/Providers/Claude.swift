@@ -191,6 +191,7 @@ public enum ClaudeDecoder {
            let parent = windows.firstIndex(where: { $0.id == weeklyBar }) {
             let fableUsed = min(max(fable.0.used, 0), 100) / 100
             windows[fable.1].lighterPart = fableUsed
+            windows[fable.1].detail.append("\(Int((fableUsed * fableShareOfWeekly * 100).rounded()))% of your weekly limit")
             windows[parent].lighterPart = min(fableUsed * fableShareOfWeekly, 1 - (windows[parent].remaining ?? 1))
         }
         let credits = usageCreditsLine(rateLimits["extra_usage"], locale: locale)
