@@ -170,8 +170,11 @@ public protocol UsageProvider: Sendable {
     func hasDesktopApp() -> Bool
     /// `interactive` is true only after the user clicked a button that may show a Keychain prompt.
     func fetch(interactive: Bool) async throws(ProviderError) -> UsageReading
+    /// Drops details kept between refreshes, so a manual refresh reads everything again.
+    func forgetCachedDetails() async
 }
 
 extension UsageProvider {
     public func hasDesktopApp() -> Bool { false }
+    public func forgetCachedDetails() async {}
 }

@@ -47,6 +47,7 @@ final class AppUpdates {
         timer = Timer.scheduledTimer(withTimeInterval: 60 * 60, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.checkIfDue() }
         }
+        timer?.tolerance = 60
     }
 
     func checkIfDue() {

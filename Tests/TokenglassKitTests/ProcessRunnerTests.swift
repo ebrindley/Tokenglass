@@ -81,3 +81,29 @@ import Testing
         #expect(result == nil)
     }
 }
+
+@Suite struct JSONLineRPCTests {
+    func rpc(_ script: String, payloadBytes: Int = 10, timeout: Duration) async -> (Error?, TimeInterval) {
+        let start = Date()
+        do {
+            _ = try await JSONLineRPC.run(executable: URL(fileURLWithPath: "/bin/sh"), arguments: ["-c", script],
+                                          environment: [:], requests: [String(repeating: "x", count: payloadBytes)],
+                                          awaiting: [1], timeout: timeout)
+            return (nil, Date().timeIntervalSince(start))
+        } catch {
+            return (error, Date().timeIntervalSince(start))
+        }
+    }
+
+    @Test func aChildThatExitsWithoutReadingIsAnErrorNotACrash() async {
+        // More than a pipe buffer, so the write meets a closed pipe.
+        let (error, _) = await rpc("exit 0", payloadBytes: 1 << 20, timeout: .seconds(5))
+        #expect(error != nil)
+    }
+
+    @Test func aChildIgnoringSIGTERMIsKilled() async {
+        let (error, seconds) = await rpc("trap '' TERM; while :; do sleep 1; done", timeout: .milliseconds(300))
+        #expect(error != nil)
+        #expect(seconds < JSONLineRPC.killDelay + 3)
+    }
+}

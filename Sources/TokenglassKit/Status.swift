@@ -86,7 +86,9 @@ public enum StatusEvaluator {
             case .keychainNeedsAccess: return .needsAccess
             case .failed(let detail): return .error(detail)
             case .unsupported(let detail): return .unsupported(detail)
-            case .rateLimited, .notInstalled, nil: return .noData
+            // Said plainly, so a first refresh that was turned away does not leave a blank card.
+            case .rateLimited: return .error(ProviderError.rateLimited(retryAfter: nil).message)
+            case .notInstalled, nil: return .noData
             }
         }
 
@@ -95,13 +97,15 @@ public enum StatusEvaluator {
         if snapshot.lastError == .keychainNeedsAccess { return .needsAccess }
         if case .unsupported(let detail) = snapshot.lastError { return .unsupported(detail) }
 
+        // An old reading is stale even if it said "out": with no reset time it would otherwise
+        // stay out for as long as refreshes keep failing.
+        let age = now.timeIntervalSince(observation.observedAt)
+        if age > policy.refreshInterval * policy.staleAfterIntervals { return .stale }
+
         let windows = statusWindows(observation, now: now)
         let isOut = (observation.blocked && windows.count == observation.windows.filter(\.affectsProviderStatus).count)
             || windows.contains { $0.limitReached }
         if isOut { return .out }
-
-        let age = now.timeIntervalSince(observation.observedAt)
-        if age > policy.refreshInterval * policy.staleAfterIntervals { return .stale }
 
         let lowest = windows.compactMap(\.remaining).min()
         if let lowest, lowest <= policy.lowThreshold { return .low }

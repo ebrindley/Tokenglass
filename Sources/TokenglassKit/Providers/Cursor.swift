@@ -8,15 +8,28 @@ public struct CursorProvider: UsageProvider {
     let home: URL
     let session: URLSession
     let tokens: CursorTokenCache
+    let plans: CursorPlanCache
     let apps: DesktopApps
 
-    public init(home: URL = FileManager.default.homeDirectoryForCurrentUser, session: URLSession = .shared,
+    public init(home: URL = FileManager.default.homeDirectoryForCurrentUser, session: URLSession = CursorProvider.defaultSession,
                 apps: DesktopApps = .system) {
         self.home = home
         self.session = session
         self.tokens = CursorTokenCache()
+        self.plans = CursorPlanCache()
         self.apps = apps
     }
+
+    /// The request timeout only covers a stall between packets; the resource timeout bounds a
+    /// whole call, so a response that trickles in cannot hold a refresh open.
+    public static let defaultSession: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = 20
+        configuration.timeoutIntervalForResource = 30
+        return URLSession(configuration: configuration)
+    }()
+
+    public func forgetCachedDetails() async { await plans.clear() }
 
     static let base = URL(string: "https://api2.cursor.sh")!
 
@@ -47,15 +60,22 @@ public struct CursorProvider: UsageProvider {
 
     public func fetch(interactive: Bool) async throws(ProviderError) -> UsageReading {
         let token = try await accessToken(interactive: interactive)
-        async let cliPlan = cliPlanName()
-        async let usage = call("aiserver.v1.DashboardService/GetCurrentPeriodUsage", token: token)
         let usageData: Data
-        do { usageData = try await usage } catch {
-            let failure = error as? ProviderError ?? .failed("Could not reach Cursor")
-            if case .signedOut = failure { await tokens.clear() }
-            throw failure
+        do { usageData = try await call("aiserver.v1.DashboardService/GetCurrentPeriodUsage", token: token) } catch {
+            if case .signedOut = error {
+                await tokens.clear()
+                await plans.clear()
+            }
+            throw error
         }
-        let cliName = await cliPlan
+        // `about` starts the Node CLI, so its plan name is kept until the plan can have changed:
+        // a new billing cycle or a different included amount. A manual refresh also clears it.
+        let key = CursorDecoder.planKey(usageJSON: usageData)
+        var cliName = await plans.name(for: key)
+        if cliName == nil {
+            cliName = await cliPlanName()
+            if let cliName, let key { await plans.store(cliName, for: key) }
+        }
         let planData = cliName == nil ? try? await call("aiserver.v1.DashboardService/GetPlanInfo", token: token) : nil
         // The per-model breakdown is extra detail; the card still works without it.
         var modelsData: Data?
@@ -138,6 +158,20 @@ public struct CursorProvider: UsageProvider {
     }
 }
 
+/// The CLI's plan name and the usage details it was read with.
+actor CursorPlanCache {
+    private var entry: (key: String, name: String)?
+
+    func name(for key: String?) -> String? {
+        guard let key, let entry, entry.key == key else { return nil }
+        return entry.name
+    }
+
+    func store(_ name: String, for key: String) { entry = (key, name) }
+
+    func clear() { entry = nil }
+}
+
 /// Keeps the exchanged token in memory until shortly before it expires.
 actor CursorTokenCache {
     private var token: String?
@@ -204,6 +238,16 @@ public enum CursorDecoder {
         let onDemand = onDemandLine(root["spendLimitUsage"])
         return UsageReading(provider: .cursor, planName: cliPlanName ?? planName(planJSON: planJSON), observedAt: now,
                             windows: windows, lines: onDemand.map { [$0] } ?? [], notes: notes)
+    }
+
+    /// What changes with the plan: the billing cycle's end (a renewal or new cycle) and the
+    /// included amount (an upgrade or downgrade). Nil when neither is reported.
+    static func planKey(usageJSON: Data) -> String? {
+        guard let root = try? JSONSerialization.jsonObject(with: usageJSON) as? [String: Any] else { return nil }
+        let cycle = root["billingCycleEnd"].map { "\($0)" }
+        let included = ((root["planUsage"] as? [String: Any])?["includedSpend"] as? NSNumber).map { "\($0)" }
+        guard cycle != nil || included != nil else { return nil }
+        return "\(cycle ?? "")|\(included ?? "")"
     }
 
     /// What the notification and card say when a pool is full but Cursor is not blocked.

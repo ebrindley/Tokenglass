@@ -27,6 +27,7 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.render() }
         }
+        timer?.tolerance = 5
     }
 
     // The popover keeps its opening and closing animation, but while it is open a new height

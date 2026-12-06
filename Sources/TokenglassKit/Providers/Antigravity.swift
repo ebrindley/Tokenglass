@@ -173,7 +173,8 @@ enum Protobuf {
             case 1: i += 8
             case 5: i += 4
             case 2:
-                guard let length = varint(), i + Int(length) <= bytes.count else { return nil }
+                // Compared as UInt64: a corrupt length past Int.max would trap in Int(_:).
+                guard let length = varint(), length <= UInt64(bytes.count - i) else { return nil }
                 if field == wanted { return Data(bytes[i..<(i + Int(length))]) }
                 i += Int(length)
             default: return nil
