@@ -1,0 +1,54 @@
+# Required pull request gate: the squash subject, the unit tests and an unsigned
+# Release build on the runner image the release uses.
+name: Test
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  XCODEGEN_VERSION: 2.49.0
+  XCODEGEN_SHA256: ae5598b33a19ad1e23e775d6648f97375c3529c970905f489358a21055b65e53
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  tests:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check squash subject
+        if: github.event_name == 'pull_request'
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: script/check-subject "$PR_TITLE" "$PR_NUMBER"
+      - name: Unit tests
+        run: swift test
+      - name: Install XcodeGen
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" \
+            "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
+          echo "$XCODEGEN_SHA256  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          ditto -x -k "$RUNNER_TEMP/xcodegen.zip" "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+      - name: Unsigned Release build
+        run: |
+          xcodegen generate
+          xcodebuild -project Tokenglass.xcodeproj -scheme Tokenglass -configuration Release \
+            -derivedDataPath "$RUNNER_TEMP/dd" build \
+            CODE_SIGN_IDENTITY=- OTHER_CODE_SIGN_FLAGS= DEVELOPMENT_TEAM=

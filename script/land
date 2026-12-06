@@ -1,0 +1,29 @@
+#!/bin/zsh
+# Landing route for a reviewed pull request; see AGENTS.md.
+emulate -L zsh
+setopt no_unset pipe_fail extended_glob
+(( $# == 2 )) || { print -ru2 'usage: script/land <pr-number> <reviewed-head-sha>'; exit 2; }
+number=$1
+reviewed=$2
+[[ $number == <-> ]] || { print -ru2 'land: pull request number must be digits'; exit 2; }
+[[ $reviewed == [0-9a-f](#c40) ]] || { print -ru2 'land: reviewed head must be a full lowercase commit SHA'; exit 2; }
+command -v gh >/dev/null || { print -ru2 'land: gh is required'; exit 1; }
+root=${0:A:h:h}
+cd "$root" || exit 1
+title=$(gh pr view "$number" --json title --jq .title) || exit 1
+head=$(gh pr view "$number" --json headRefOid --jq .headRefOid) || exit 1
+[[ $head == "$reviewed" ]] || { print -ru2 -- "land: #$number is at $head, expected reviewed head $reviewed"; exit 1; }
+script/check-subject "$title" "$number" || exit $?
+# Commits made here and not pushed would be left out of the merge.
+branch=$(gh pr view "$number" --json headRefName --jq .headRefName) || exit 1
+if mine=$(git rev-parse -q --verify "refs/heads/$branch"); then
+  git cat-file -e "$head" 2>/dev/null || git fetch -q origin "$head" 2>/dev/null
+  if [[ $mine != "$head" ]] && ! git merge-base --is-ancestor "$mine" "$head" 2>/dev/null; then
+    print -ru2 -- "land: local $branch (${mine[1,7]}) holds commits that #$number (${head[1,7]}) lacks; push them, or delete the local branch"
+    exit 1
+  fi
+fi
+# The body stays empty: the rule allows no body, so none is composed.
+print -r -- "land: #$number at $head"
+gh pr merge "$number" --squash --subject "$title (#$number)" --body '' \
+  --match-head-commit "$reviewed" --delete-branch || exit $?
