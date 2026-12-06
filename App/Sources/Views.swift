@@ -6,6 +6,7 @@ import TokenglassKit
 struct UsagePanel: View {
     let engine: UsageEngine
     @State private var cardsHeight: CGFloat = 0
+    @State private var moreBelow = false
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { timeline in
@@ -20,7 +21,9 @@ struct UsagePanel: View {
                     }
                     .frame(maxWidth: .infinity, minHeight: 60)
                 } else {
-                    // The cards scroll when they are taller than the screen leaves room for.
+                    // The cards scroll when they are taller than the screen leaves room for. The
+                    // scroll bar stays hidden even with a mouse (whose wide bar crowded the cards);
+                    // a fade at the bottom shows there is more below.
                     ScrollView(.vertical) {
                         VStack(alignment: .leading, spacing: 10) {
                             ForEach(engine.visible, id: \.provider) { snapshot in
@@ -29,8 +32,23 @@ struct UsagePanel: View {
                         }
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { cardsHeight = $0 }
                     }
+                    .scrollIndicators(.never)
                     .scrollBounceBehavior(.basedOnSize)
+                    .onScrollGeometryChange(for: Bool.self) { geometry in
+                        geometry.contentOffset.y + geometry.containerSize.height < geometry.contentSize.height - 2
+                    } action: { _, below in
+                        moreBelow = below
+                    }
+                    .mask {
+                        VStack(spacing: 0) {
+                            Rectangle()
+                            LinearGradient(colors: [.black, moreBelow ? .clear : .black], startPoint: .top, endPoint: .bottom)
+                                .frame(height: 28)
+                        }
+                    }
                     .frame(height: min(cardsHeight, maxCardsHeight))
+                    // The panel takes its new height at once rather than sliding to it.
+                    .transaction { $0.animation = nil }
                 }
                 Divider()
                 UpdateLine()
@@ -227,7 +245,7 @@ struct ProviderCard: View {
             // More holds usage, credits and resets, and appears only when there is any.
             let extra = live.filter { $0.display == .more }
             if let reading, !(extra.isEmpty && reading.lines.isEmpty && reading.notes.isEmpty) {
-                DisclosureGroup(isExpanded: $expanded) {
+                DisclosureGroup(isExpanded: $expanded.animation(nil)) {
                     VStack(alignment: .leading, spacing: 6) {
                         ForEach(extra) { window in
                             WindowRow(window: window, status: windowStatus(window), now: now,

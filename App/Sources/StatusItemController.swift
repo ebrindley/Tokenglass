@@ -29,6 +29,11 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         }
     }
 
+    // The popover keeps its opening and closing animation, but while it is open a new height
+    // (a reading arrives, More opens) applies at once instead of sliding.
+    func popoverDidShow(_ notification: Notification) { popover.animates = false }
+    func popoverDidClose(_ notification: Notification) { popover.animates = true }
+
     @objc private func toggle() {
         if popover.isShown {
             popover.performClose(nil)
