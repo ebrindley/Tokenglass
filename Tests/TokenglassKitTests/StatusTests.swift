@@ -1,0 +1,90 @@
+import Foundation
+import Testing
+@testable import TokenglassKit
+
+@Suite struct StatusTests {
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+    let policy = StatusPolicy.default
+
+    func snapshot(_ id: ProviderID = .claude, remaining: [Double?], blocked: Bool = false, reached: Bool = false,
+                  age: TimeInterval = 0, resetIn: TimeInterval = 3_600, error: ProviderError? = nil) -> ProviderSnapshot {
+        let windows = remaining.enumerated().map { index, value in
+            UsageWindow(id: "w\(index)", label: "W\(index)", remaining: value,
+                        resetsAt: now.addingTimeInterval(resetIn + Double(index)), limitReached: reached && index == 0)
+        }
+        let obs = UsageReading(provider: id, planName: nil, observedAt: now.addingTimeInterval(-age), windows: windows, blocked: blocked)
+        return ProviderSnapshot(provider: id, available: true, observation: obs, lastError: error)
+    }
+
+    @Test func thresholds() {
+        #expect(StatusEvaluator.status(of: snapshot(remaining: [0.5, 0.9]), now: now, policy: policy) == .ok)
+        #expect(StatusEvaluator.status(of: snapshot(remaining: [0.2]), now: now, policy: policy) == .low)
+        #expect(StatusEvaluator.status(of: snapshot(remaining: [0.0]), now: now, policy: policy) == .low,
+                "0% left without a confirmed block is low, not out")
+        #expect(StatusEvaluator.status(of: snapshot(remaining: [0.0], reached: true), now: now, policy: policy) == .out)
+        #expect(StatusEvaluator.status(of: snapshot(remaining: [0.4], blocked: true), now: now, policy: policy) == .out)
+    }
+
+    @Test func passedResetClearsOut() {
+        let past = snapshot(remaining: [0.0], blocked: true, reached: true, resetIn: -10)
+        #expect(StatusEvaluator.status(of: past, now: now, policy: policy) == .ok)
+    }
+
+    @Test func staleAfterThreeIntervals() {
+        #expect(StatusEvaluator.status(of: snapshot(remaining: [0.9], age: 899), now: now, policy: policy) == .ok)
+        #expect(StatusEvaluator.status(of: snapshot(remaining: [0.9], age: 901), now: now, policy: policy) == .stale)
+    }
+
+    @Test func signedOutKeepsReadingButShowsFix() {
+        let s = snapshot(remaining: [0.9], error: .signedOut(fix: "Open Claude Code to renew access"))
+        #expect(StatusEvaluator.status(of: s, now: now, policy: policy) == .signedOut(fix: "Open Claude Code to renew access"))
+        let none = ProviderSnapshot(provider: .codex, available: true, lastError: .keychainNeedsAccess)
+        #expect(StatusEvaluator.status(of: none, now: now, policy: policy) == .signedOut(fix: "Allow Keychain access"))
+    }
+
+    @Test func overallPicksWorstThenLeastLeft() {
+        let overall = OverallStatus.compute([
+            snapshot(.claude, remaining: [0.15]),
+            snapshot(.codex, remaining: [0.10]),
+            snapshot(.cursor, remaining: [0.9]),
+        ], now: now, policy: policy)
+        #expect(overall.status == .low)
+        #expect(overall.focus == .codex)
+        #expect(overall.lowestRemaining == 0.10)
+
+        let out = OverallStatus.compute([
+            snapshot(.claude, remaining: [0.0, 0.5], reached: true, resetIn: 2_520),
+            snapshot(.codex, remaining: [0.05]),
+        ], now: now, policy: policy)
+        #expect(out.status == .out)
+        #expect(out.focus == .claude)
+        #expect(out.resetsAt == now.addingTimeInterval(2_520))
+    }
+
+    @Test func durations() {
+        #expect(DurationText.short(until: now.addingTimeInterval(42 * 60), now: now) == "42m")
+        #expect(DurationText.short(until: now.addingTimeInterval(3 * 3_600 + 12 * 60), now: now) == "3h 12m")
+        #expect(DurationText.short(until: now.addingTimeInterval(3 * 86_400 + 4 * 3_600), now: now) == "3d 4h")
+        #expect(DurationText.compact(until: now.addingTimeInterval(30), now: now) == "1m")
+    }
+
+    @Test func backoff() {
+        #expect(Backoff.delay(failures: 1, interval: 300, retryAfter: nil) == 300)
+        #expect(Backoff.delay(failures: 3, interval: 300, retryAfter: nil) == 1_200)
+        #expect(Backoff.delay(failures: 9, interval: 300, retryAfter: nil) == 1_800)
+        #expect(Backoff.delay(failures: 1, interval: 300, retryAfter: 900) == 900)
+    }
+}
+
+@Suite struct ResetTextTests {
+    @Test func namesLocalTimeAndZone() {
+        let now = ISO8601DateFormatter().date(from: "2026-12-06T02:00:00Z")!
+        let zone = TimeZone(identifier: "America/New_York")!
+        let locale = Locale(identifier: "en_US")
+        let soon = now.addingTimeInterval(92 * 60)
+        #expect(DurationText.reset(soon, now: now, timeZone: zone, locale: locale) == "in 1h 32m (10:32\u{202F}PM EST)")
+        let later = ISO8601DateFormatter().date(from: "2026-12-11T17:00:00Z")!
+        #expect(DurationText.reset(later, now: now, timeZone: zone, locale: locale) == "Fri, 12:00\u{202F}PM EST (5d 15h)")
+    }
+}
+

@@ -1,0 +1,247 @@
+import AppKit
+import SwiftUI
+import TokenglassKit
+
+/// The menu content: header, one card per provider, footer.
+struct UsagePanel: View {
+    let engine: UsageEngine
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 30)) { timeline in
+            VStack(alignment: .leading, spacing: 10) {
+                Header(engine: engine, now: timeline.date)
+                if engine.visible.isEmpty {
+                    Text("No supported tools found on this Mac.")
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, minHeight: 60)
+                } else {
+                    ForEach(engine.visible, id: \.provider) { snapshot in
+                        ProviderCard(engine: engine, snapshot: snapshot, now: timeline.date)
+                    }
+                }
+                Divider()
+                HStack {
+                    SettingsButton()
+                    Spacer()
+                    Button("Quit") { NSApp.terminate(nil) }
+                        .keyboardShortcut("q")
+                }
+                .font(.callout)
+            }
+            .padding(14)
+            .frame(width: 340)
+        }
+    }
+}
+
+/// Opens the Settings window in front, even from the menu bar popover.
+private struct SettingsButton: View {
+    @Environment(\.openSettings) private var openSettings
+
+    var body: some View {
+        Button("Settings…") {
+            NSApp.activate()
+            openSettings()
+        }
+        .keyboardShortcut(",")
+    }
+}
+
+private struct Header: View {
+    let engine: UsageEngine
+    let now: Date
+
+    var body: some View {
+        // Each card shows its own status, so the header carries only the title and freshness.
+        HStack(alignment: .firstTextBaseline) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Tokenglass").font(.headline)
+                if let updated = engine.lastUpdated {
+                    Text("Updated \(DurationText.ago(updated, now: now))").font(.caption).foregroundStyle(.tertiary)
+                }
+            }
+            Spacer()
+            Button {
+                engine.refreshAll(reason: .manual)
+            } label: {
+                Image(systemName: "arrow.clockwise")
+                    .symbolEffect(.rotate, isActive: !engine.refreshing.isEmpty)
+            }
+            .buttonStyle(.borderless)
+            .help("Refresh now")
+        }
+    }
+}
+
+struct ProviderCard: View {
+    let engine: UsageEngine
+    let snapshot: ProviderSnapshot
+    let now: Date
+    @State private var expanded = false
+
+    var body: some View {
+        let status = engine.status(of: snapshot.provider)
+        let reading = snapshot.observation
+        let main = reading.map { StatusEvaluator.liveWindows($0, now: now) }?.filter { $0.remaining != nil }
+            .min { ($0.remaining ?? 1) < ($1.remaining ?? 1) }
+
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .center, spacing: 10) {
+                ProviderLogo(id: snapshot.provider, size: 22)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(snapshot.provider.displayName).font(.headline)
+                    // Plan line stays blank when the source does not report it.
+                    Text(reading?.planName ?? " ").font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                if let remaining = main?.remaining {
+                    Text("\(Int((remaining * 100).rounded()))% left")
+                        .font(.title3.monospacedDigit().weight(.semibold))
+                        .foregroundStyle(status == .ok ? Color.primary : status.color)
+                } else if engine.refreshing.contains(snapshot.provider) {
+                    ProgressView().controlSize(.small)
+                }
+            }
+
+            let live = reading.map { StatusEvaluator.liveWindows($0, now: now) } ?? []
+            ForEach(live.filter { $0.display == .bar }) { window in
+                VStack(alignment: .leading, spacing: 2) {
+                    WindowRow(window: window, status: windowStatus(window), now: now)
+                    ForEach(live.filter { $0.display == .companion(of: window.id) }) { companion in
+                        CompanionLine(window: companion, now: now)
+                    }
+                    ForEach(window.detail, id: \.self) { line in
+                        Text(line).font(.caption2).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+
+            if let fix = fixText(status) {
+                HStack(spacing: 6) {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
+                    Text(fix).font(.caption)
+                    Spacer()
+                    if snapshot.lastError == .keychainNeedsAccess {
+                        Button("Allow access") {
+                            NSApp.activate()
+                            engine.allowAccess(snapshot.provider)
+                        }
+                        .controlSize(.small)
+                    }
+                }
+            }
+
+            let extra = live.filter { $0.display == .more }
+            if reading != nil {
+                DisclosureGroup(isExpanded: $expanded) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(extra) { window in
+                            WindowRow(window: window, status: windowStatus(window), now: now)
+                        }
+                        ForEach(reading?.notes ?? [], id: \.self) { note in
+                            Text(note).font(.caption).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        if let observed = reading?.observedAt {
+                            Text("Read \(DurationText.ago(observed, now: now))")
+                                .font(.caption2).foregroundStyle(.tertiary)
+                        }
+                    }
+                    .padding(.top, 4)
+                } label: {
+                    Text("More")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .padding(10)
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    func fixText(_ status: ProviderStatus) -> String? {
+        switch status {
+        case .signedOut(let fix): fix
+        case .error(let message): message
+        case .stale:
+            snapshot.lastError.map { $0.message } ?? "Reading is old"
+        default: nil
+        }
+    }
+
+    func windowStatus(_ window: UsageWindow) -> ProviderStatus {
+        if window.limitReached { return .out }
+        if let remaining = window.remaining, remaining <= engine.policy.lowThreshold { return .low }
+        return .ok
+    }
+}
+
+private struct WindowRow: View {
+    let window: UsageWindow
+    let status: ProviderStatus
+    let now: Date
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(window.label).font(.caption.weight(.medium))
+                Spacer()
+                Text(window.note ?? percentText)
+                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            }
+            GeometryReader { proxy in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(.quaternary)
+                    Capsule()
+                        .fill(barColor)
+                        .frame(width: proxy.size.width * CGFloat(window.remaining ?? 0))
+                }
+            }
+            .frame(height: 6)
+            // The reset gets its own line so the local time and zone are never cut off.
+            if window.note == nil, let reset = window.resetsAt {
+                Text("Resets \(DurationText.reset(reset, now: now))")
+                    .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    var percentText: String {
+        window.remaining.map { "\(Int(($0 * 100).rounded()))%" } ?? ""
+    }
+
+    var barColor: Color {
+        switch status {
+        case .low: .orange
+        case .out: .red
+        case .stale, .noData: .gray
+        default: .green
+        }
+    }
+}
+
+/// The second limit of a group, as one line under its bar: "weekly 99% · resets Fri 1:59 PM PST (6d 20h)".
+private struct CompanionLine: View {
+    let window: UsageWindow
+    let now: Date
+
+    var body: some View {
+        let percent = window.remaining.map { "\(Int(($0 * 100).rounded()))%" } ?? "?"
+        let reset = window.resetsAt.map { " · resets \(DurationText.reset($0, now: now))" } ?? ""
+        Text("\(window.label.prefix(1).uppercased() + window.label.dropFirst()) \(percent)\(reset)")
+            .font(.caption2.monospacedDigit())
+            .fixedSize(horizontal: false, vertical: true)
+            .foregroundStyle(window.limitReached ? Color.red : Color.secondary)
+    }
+}
+
+extension DurationText {
+    static func ago(_ date: Date, now: Date) -> String {
+        let seconds = Int(now.timeIntervalSince(date))
+        if seconds < 60 { return "just now" }
+        if seconds < 3_600 { return "\(seconds / 60)m ago" }
+        if seconds < 86_400 { return "\(seconds / 3_600)h ago" }
+        return "\(seconds / 86_400)d ago"
+    }
+}

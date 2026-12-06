@@ -1,0 +1,1 @@
+{"aggregations":[{"modelIntent":"composer-2.5","inputTokens":"1000","outputTokens":"500","totalCents":4897.3,"tier":2},{"modelIntent":"gpt-6.1-sol-high","inputTokens":"300","outputTokens":"200","cacheWriteTokens":"500","totalCents":118.0,"tier":1},{"modelIntent":"default","inputTokens":"10","totalCents":286.9,"tier":2}]}

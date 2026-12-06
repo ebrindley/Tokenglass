@@ -1,0 +1,60 @@
+import AppKit
+import SwiftUI
+import TokenglassKit
+
+enum Prefs {
+    static let showPercent = "showPercentInMenuBar"
+}
+
+@main
+struct TokenglassApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+
+    init() {
+        IconPreview.runIfRequested()
+    }
+
+    var body: some Scene {
+        // The menu bar item is AppKit (StatusItemController);
+        // SwiftUI's MenuBarExtra re-rendered a custom label image in a loop and hung launch.
+        Settings {
+            SettingsView()
+        }
+    }
+}
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    let engine = UsageEngine(providers: [ClaudeProvider(), CodexProvider(), AntigravityProvider(), CursorProvider()])
+    private var statusItem: StatusItemController?
+    private var notifier: Notifier?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        // SwiftUI apps may be quit by the system when no window is open; this one lives in the menu bar.
+        ProcessInfo.processInfo.disableAutomaticTermination("Tokenglass watches usage from the menu bar")
+        Prefs.registerDefaults()
+        Prefs.apply(to: engine)
+        _ = AppUpdater.shared
+        statusItem = StatusItemController(engine: engine)
+        notifier = Notifier(engine: engine)
+        engine.start()
+
+        NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                Prefs.apply(to: self.engine)
+                self.statusItem?.refreshImage()
+            }
+        }
+
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.engine.refreshAll(reason: .wake) }
+        }
+    }
+
+    /// Opening the app again (from Finder or Spotlight) while it runs shows the menu.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        statusItem?.show()
+        return false
+    }
+}

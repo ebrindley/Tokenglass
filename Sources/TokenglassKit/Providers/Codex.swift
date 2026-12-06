@@ -1,0 +1,229 @@
+import Foundation
+
+/// Decodes `account/read` and `account/rateLimits/read` results from `codex app-server`.
+public enum CodexDecoder {
+    struct AccountResult: Decodable {
+        struct Account: Decodable { var type: String?; var planType: String? }
+        var account: Account?
+    }
+
+    struct Window: Decodable {
+        var usedPercent: Double?
+        var windowDurationMins: Int?
+        var resetsAt: Double?
+    }
+
+    struct Credits: Decodable {
+        var hasCredits: Bool?
+        var unlimited: Bool?
+        var balance: String?
+    }
+
+    struct Limit: Decodable {
+        var limitId: String?
+        var limitName: String?
+        var primary: Window?
+        var secondary: Window?
+        var credits: Credits?
+        var spendControlReached: Bool?
+        var planType: String?
+        var rateLimitReachedType: String?
+    }
+
+    struct RateLimitsResult: Decodable {
+        var ordinaryUsageAllowed: Bool?
+        var rateLimits: Limit?
+        var rateLimitsByLimitId: [String: Limit]?
+    }
+
+    public static func planName(planType: String?) -> String? {
+        guard let planType, !planType.isEmpty else { return nil }
+        let known = ["free": "Free", "go": "Go", "plus": "Plus", "pro": "Pro", "team": "Business",
+                     "business": "Business", "enterprise": "Enterprise", "edu": "Edu"]
+        let name = known[planType.lowercased()] ?? planType.capitalized
+        return "ChatGPT \(name)"
+    }
+
+    static func windowLabel(minutes: Int?) -> String {
+        switch minutes {
+        case 300: "5-hour"
+        case 10_080: "Weekly"
+        case 43_200, 44_640: "Monthly"
+        case let m? where m % 1_440 == 0: "\(m / 1_440)-day"
+        case let m? where m % 60 == 0: "\(m / 60)-hour"
+        case let m?: "\(m)-minute"
+        case nil: "Limit"
+        }
+    }
+
+    public static func observation(account: Data, rateLimits: Data, now: Date) throws -> UsageReading {
+        let decoder = JSONDecoder()
+        let accountResult = try decoder.decode(AccountResult.self, from: account)
+        let limits = try decoder.decode(RateLimitsResult.self, from: rateLimits)
+
+        var buckets: [(String, Limit)] = []
+        if let byID = limits.rateLimitsByLimitId, !byID.isEmpty {
+            buckets = byID.sorted { $0.key < $1.key }
+        } else if let single = limits.rateLimits {
+            buckets = [(single.limitId ?? "codex", single)]
+        }
+
+        let multipleBuckets = buckets.count > 1
+        var windows: [UsageWindow] = []
+        var notes: [String] = []
+        var anyReached = false
+        var spendCapped = false
+        for (key, limit) in buckets {
+            let reached = limit.rateLimitReachedType != nil
+            anyReached = anyReached || reached
+            spendCapped = spendCapped || (limit.spendControlReached ?? false)
+            let prefix = multipleBuckets && key != "codex" ? "\(limit.limitName ?? key) " : ""
+            for (slot, window) in [("primary", limit.primary), ("secondary", limit.secondary)] {
+                guard let window else { continue }
+                let used = window.usedPercent
+                windows.append(.fromUsedPercent(
+                    id: "\(key).\(slot)",
+                    label: prefix + windowLabel(minutes: window.windowDurationMins),
+                    usedPercent: used,
+                    resetsAt: window.resetsAt.map { Date(timeIntervalSince1970: $0) },
+                    limitReached: reached && (used ?? 0) >= 100
+                ))
+            }
+            if let credits = limit.credits, credits.hasCredits == true, let balance = credits.balance,
+               let value = Double(balance), !multipleBuckets || key == "codex" {
+                notes.append(credits.unlimited == true ? "Credits: unlimited" : "Credits: \(Int(value.rounded()))")
+            }
+        }
+        // Shorter windows first: 5-hour above Weekly.
+        windows.sort { lhs, rhs in
+            (lhs.resetsAt ?? .distantFuture) < (rhs.resetsAt ?? .distantFuture)
+        }
+
+        let blocked = limits.ordinaryUsageAllowed == false || spendCapped || anyReached
+        let planType = accountResult.account?.planType ?? limits.rateLimits?.planType
+        return UsageReading(provider: .codex, planName: planName(planType: planType), observedAt: now,
+                           windows: windows, blocked: blocked, notes: notes)
+    }
+}
+
+/// Talks to `codex app-server` over stdio, one short-lived process per refresh.
+/// Codex owns its sign-in and token renewal; Tokenglass only asks for the account and limits.
+public struct CodexProvider: UsageProvider {
+    public let id = ProviderID.codex
+    let home: URL
+    let timeout: Duration
+
+    public init(home: URL = FileManager.default.homeDirectoryForCurrentUser, timeout: Duration = .seconds(20)) {
+        self.home = home
+        self.timeout = timeout
+    }
+
+    public func isAvailable() -> Bool { CodexLocator.executable(home: home) != nil }
+
+    public func fetch(interactive: Bool) async throws(ProviderError) -> UsageReading {
+        guard let launch = CodexLocator.executable(home: home) else { throw .notInstalled }
+        let responses: [Int: Data]
+        do {
+            responses = try await JSONLineRPC.run(
+                executable: launch.url,
+                arguments: launch.arguments + ["app-server", "--listen", "stdio://"],
+                environment: launch.environment,
+                requests: [
+                    #"{"id":0,"method":"initialize","params":{"clientInfo":{"name":"tokenglass","version":"1"}}}"#,
+                    #"{"method":"initialized"}"#,
+                    #"{"id":1,"method":"account/read","params":{"refreshToken":false}}"#,
+                    #"{"id":2,"method":"account/rateLimits/read"}"#,
+                ],
+                awaiting: [1, 2],
+                timeout: timeout
+            )
+        } catch {
+            throw .failed("Codex did not answer")
+        }
+
+        guard let account = responses[1], let limits = responses[2] else {
+            throw .failed("Codex did not answer")
+        }
+        if let message = JSONLineRPC.errorMessage(limits) ?? JSONLineRPC.errorMessage(account) {
+            let lowered = message.lowercased()
+            if lowered.contains("auth") || lowered.contains("login") || lowered.contains("sign") {
+                throw .signedOut(fix: "Run codex to sign in")
+            }
+            throw .failed(message)
+        }
+        do {
+            let observation = try CodexDecoder.observation(
+                account: JSONLineRPC.result(account) ?? Data("{}".utf8),
+                rateLimits: JSONLineRPC.result(limits) ?? Data("{}".utf8),
+                now: Date()
+            )
+            if observation.windows.isEmpty, observation.planName == nil {
+                throw ProviderError.signedOut(fix: "Run codex to sign in")
+            }
+            return observation
+        } catch let error as ProviderError {
+            throw error
+        } catch {
+            throw .failed("Unexpected Codex response")
+        }
+    }
+}
+
+/// Finds a runnable codex. GUI apps do not inherit the shell PATH, so look in the usual
+/// install places and prefer npm's native binary, which needs no node.
+enum CodexLocator {
+    struct Launch {
+        var url: URL
+        var arguments: [String]
+        var environment: [String: String]
+    }
+
+    static func searchDirectories(home: URL) -> [URL] {
+        let h = home.path
+        return ["\(h)/.npm-global/bin", "/opt/homebrew/bin", "/usr/local/bin", "\(h)/.local/bin",
+                "\(h)/.bun/bin", "\(h)/.volta/bin", "\(h)/.cargo/bin"].map { URL(fileURLWithPath: $0) }
+    }
+
+    /// GUI apps start with a minimal PATH; tools launched from here need the usual install places.
+    static func environment(home: URL) -> [String: String] {
+        var environment = ProcessInfo.processInfo.environment
+        let extraPath = searchDirectories(home: home).map(\.path).joined(separator: ":")
+        environment["PATH"] = extraPath + ":" + (environment["PATH"] ?? "/usr/bin:/bin")
+        return environment
+    }
+
+    static func executable(home: URL) -> Launch? {
+        let fm = FileManager.default
+        let environment = environment(home: home)
+
+        for directory in searchDirectories(home: home) {
+            let candidate = directory.appendingPathComponent("codex")
+            guard fm.isExecutableFile(atPath: candidate.path) else { continue }
+            let resolved = candidate.resolvingSymlinksInPath()
+            if resolved.pathExtension == "js", let native = nativeBinary(nearScript: resolved) {
+                return Launch(url: native, arguments: [], environment: environment)
+            }
+            return Launch(url: candidate, arguments: [], environment: environment)
+        }
+        return nil
+    }
+
+    /// npm installs ship the real binary under node_modules/@openai/codex-darwin-*/vendor/*/bin/codex.
+    static func nativeBinary(nearScript script: URL) -> URL? {
+        let fm = FileManager.default
+        let packageRoot = script.deletingLastPathComponent().deletingLastPathComponent()
+        let scoped = packageRoot.appendingPathComponent("node_modules/@openai")
+        guard let platforms = try? fm.contentsOfDirectory(atPath: scoped.path) else { return nil }
+        for platform in platforms where platform.hasPrefix("codex-darwin") {
+            let vendor = scoped.appendingPathComponent(platform).appendingPathComponent("vendor")
+            guard let triples = try? fm.contentsOfDirectory(atPath: vendor.path) else { continue }
+            for triple in triples {
+                for relative in ["bin/codex", "codex/codex"] {
+                    let binary = vendor.appendingPathComponent(triple).appendingPathComponent(relative)
+                    if fm.isExecutableFile(atPath: binary.path) { return binary }
+                }
+            }
+        }
+        return nil
+    }
+}

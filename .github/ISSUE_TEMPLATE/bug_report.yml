@@ -1,0 +1,65 @@
+name: Bug report
+description: A wrong or missing reading, a crash, or a failed update
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Never paste tokens, API keys, Keychain contents or `~/.claude`,
+        `~/.codex` or `~/.cursor` files. Redact private paths (your account
+        name in `/Users/...`) and email addresses before you post.
+
+        If Tokenglass exposed a sign-in token, close this and file a
+        [private advisory](https://github.com/ebrindley/Tokenglass/security/advisories/new)
+        instead.
+  - type: dropdown
+    id: provider
+    attributes:
+      label: Provider
+      options:
+        - Claude
+        - Codex
+        - Antigravity
+        - Cursor
+        - The app itself (menu bar, settings, notifications, updates)
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: For a wrong reading, what the provider's own page or CLI shows.
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: What Tokenglass showed instead, with the exact message. A screenshot of the card helps.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Tokenglass version
+      description: Settings, Updates, or Finder's Get Info on Tokenglass.app.
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version and chip
+      description: "Output of `sw_vers -productVersion` and `uname -m`"
+    validations:
+      required: true
+  - type: input
+    id: tool
+    attributes:
+      label: Provider CLI version
+      description: For example `claude --version`, `codex --version`, `agy --version` or `cursor-agent --version`.

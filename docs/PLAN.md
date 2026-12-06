@@ -1,0 +1,148 @@
+# Tokenglass: macOS menu bar AI usage tracker (plan v6, final, 2026-12-05)
+
+Name: Tokenglass (an hourglass whose sand is your tokens). Private app on own Macs (macOS 27,
+Xcode 27); not App Store. Name collision noted: replikduplik/tokenglass (Claude-only menu bar
+app, Homebrew cask) and fredarcito/tokenglass (npm). Own bundle ID (distinct from theirs);
+never install their cask. Rename only if this is ever published.
+
+## Goal
+Show remaining subscription usage for Claude, Codex (ChatGPT plan), Antigravity (agy) and
+Cursor in a menu bar app; warn in the icon when low, alert more prominently when out;
+everything configurable with sensible defaults; easy to add providers.
+
+## Owner decisions (do not relitigate; flag only concrete defects)
+- Build our own app; CodexBar rejected.
+- Live numbers matter more than a small terms risk: the Claude usage endpoint and Cursor's
+  internal calls are ON by default.
+- No dependencies on other tools' configuration: Tokenglass installs nothing into Claude Code, agy,
+  the plugin or any status line. It only reads.
+- One account per provider: the default sign-in of each tool.
+- One refresh default for every provider: 5 min + on menu open.
+- Card layout: product name as the title, plan name underneath, for every provider.
+- No VoiceOver state announcements; the status item gets a fixed accessibility label only.
+- Cursor CLI and app are frozen on the last Cursor-branded releases (auto-update off).
+- Provider logos are used to identify each provider (common practice): Claude orange starburst,
+  OpenAI blossom for Codex, Gemini sparkle for Antigravity, Cursor cube for Cursor.
+- Dock icon shown by default (setting to go menu-bar-only).
+
+## Sources
+| Card title | Usage source | Plan name (subtitle), verified on this Mac 2026-12-05 |
+|---|---|---|
+| Claude | `GET api.anthropic.com/api/oauth/usage` with Claude Code's OAuth access token from Keychain item `Claude Code-credentials`; read-only, never refreshed. | `~/.claude.json` -> `oauthAccount.planDisplayName` ("Ultra" -> "Claude Ultra"); `organizationRateLimitTier` ("default_claude_max_20x") as detail. No Keychain, no network. Path follows CLAUDE_CONFIG_DIR. |
+| Codex | `codex app-server` over stdio: `account/read`, `account/rateLimits/read`. Codex owns token renewal. | Same `account/read` call: `account.planType` ("pro" -> "ChatGPT Pro"). |
+| Antigravity | Antigravity's local language server (`RetrieveUserQuotaSummary`) while the app or agy CLI runs. Local only: no Google endpoints, no Google login. | Live: local `GetUserStatus` -> userTier name. Offline: the app's cached user status in `~/Library/Application Support/Antigravity IDE/User/globalStorage/state.vscdb`, key `antigravityUnifiedStateSync.userStatus` (base64 protobuf; userTier id "g1-pro-tier", name "Google AI Pro"). Read-only SQLite, skip token fields. |
+| Cursor | Cursor API key -> `auth/exchange_user_api_key` -> `GetCurrentPeriodUsage`, `GetPlanInfo`, `GetHardLimit` on `api2.cursor.sh`. Isolated in one file. | `GetPlanInfo.planName`; offline fallback: Cursor's `state.vscdb` key `cursorAuth/stripeMembershipType` ("pro" -> "Cursor Pro"). |
+
+If no source reports the plan, the subtitle line is left blank (no placeholder text). The plan
+line is never guessed from limits. Show the plan's observed time only in the expanded card.
+
+Window labels: Claude and Codex "5-hour" and "Weekly"; Claude extra windows ("Weekly Opus",
+"Extra usage") when reported; agy one row per enabled bucket with its own name; Cursor
+"Included" (total, with Auto and API breakdown) and "On-demand". Show only windows the source
+reports (Codex Pro has no 5-hour window).
+
+Codex pool: covers Codex and ChatGPT Work today; if the reported December merge adds chat, the
+card already reflects it because the numbers come from the same pool.
+
+## Provider details
+- Claude: headers `anthropic-beta: oauth-2025-04-20` and a claude-code User-Agent; decoder for
+  `utilization` 0-100 and ISO `resets_at`, optional per-model and `extra_usage` windows. Check
+  `expiresAt` first. On 401 or expired token keep the last reading (stale) with "Open Claude Code
+  to renew access". Service name can be suffixed when CLAUDE_CONFIG_DIR is set.
+- Codex: `codex app-server --listen stdio://`, newline JSON, initialize -> initialized, then
+  `account/read {refreshToken:false}` and `account/rateLimits/read`; prefer `rateLimitsByLimitId`;
+  `usedPercent` may exceed 100 (clamp for display); `resetsAt` epoch seconds. Process kept alive,
+  idle-reaped.
+- Antigravity: buckets with `remaining_fraction` or `remaining_amount`, reset time, disabled flag;
+  skip disabled buckets. When neither the app nor the CLI runs, last reading shown as stale.
+- Cursor: POST `{}` to `https://api2.cursor.sh/auth/exchange_user_api_key` with the API key as
+  bearer returns an accessToken (verified in cursor-agent 2026.12.04 bundle; verify live in
+  milestone 2). Connect protocol, `Connect-Protocol-Version: 1`. Units: spendLimitUsage cents;
+  GetHardLimit.hardLimit dollars; billingCycleEnd epoch ms (prefer the usage response's).
+  Tolerate GetHardLimit/GetPlanInfo failures.
+
+## States
+- Low: the lowest window at or below 20% remaining (configurable).
+- Out only on confirmed blocking: Codex `ordinaryUsageAllowed == false`, `spendControlReached` or
+  `rateLimitReachedType`; Cursor included usage gone AND on-demand disabled or capped; Claude/agy
+  window at 100% or limit reached. Cursor included gone with on-demand headroom = Low, labelled
+  "Included usage used up". Unknown on-demand state says so instead of guessing.
+- Also: signed out, no data, stale, error. Worst state across providers drives the icon.
+
+## Model
+UsageWindow { id, pool?, label, remaining 0...1?, resetsAt?, limitReached }
+Observation { providerID, planName?, observedAt, windows }
+ProviderState: ok | low | out | signedOut | noData | stale | error
+
+## Refresh
+Every provider: 5 min + on menu open (60 s cooldown), configurable per provider. Wake and network
+change trigger one refresh. Coalesced single-flight per provider; exponential backoff to 30 min on
+errors; honour 429/Retry-After. Stale after 3 missed intervals.
+
+## UI
+- Menu bar (one template NSImage, monochrome): an hourglass whose top sand level follows the
+  provider with the least left. Low: top nearly empty + that provider's logo glyph and optional
+  % ("12%"). Out: hourglass tipped on its side + logo glyph + time to reset ("42m"). Needs
+  sign-in: key badge. Fixed accessibility label.
+- Dock (shown by default, color): hourglass with one sand lane per provider, each lane's logo at
+  its base; lane colour green / amber (low) / red (out). Badge = shortest time to reset of any
+  provider that is out ("42m"). Redrawn via NSApp.dockTile when numbers change; static icon
+  when the app is not running. "Show in Dock" setting (off = menu bar only, LSUIElement-style
+  via activation policy).
+- Popover (MenuBarExtra .window): header (overall state, "updated 1m ago", refresh button). One
+  card per provider:
+  ```
+  [OpenAI logo] Codex           62% left
+                ChatGPT Pro
+  Weekly   ██████░░░░   resets in 3d 4h
+  ▸ more windows
+  ```
+  Logo + product name as title, plan name under it (blank if unknown), then the main bar (remaining % and reset
+  countdown), expandable extra windows, observed time, and a one-line fix when something is wrong
+  ("Open Claude Code to renew access", "Allow access", "Add Cursor API key"). Footer: Settings,
+  Quit. Remaining % by default; toggle for used %.
+- Refresh on popover open via window-key notification (not onAppear).
+- Settings: General (launch at login via SMAppService with real status and "Approve in Login
+  Items" when it requires approval; icon style; % text), Providers (detected tools, enable
+  toggles, refresh interval, Cursor API key field, Test now), Alerts (low threshold 20%;
+  notifications opt-in: out + weekly low; once per window). Open with NSApp.activate first.
+- Keychain: background reads use kSecUseAuthenticationUIFail; the card's "Allow access" button
+  does the one interactive read. Sign dev builds consistently so Always Allow sticks.
+
+## Build
+Swift package QuotaKit (models, providers, scheduler, alerts; fixture tests per provider) + thin
+SwiftUI app. Swift 6 strict concurrency. Provider logos as vector assets (full colour for
+cards and Dock, monochrome template variants for the menu bar). NSStatusItem fallback if MenuBarExtra icon control falls
+short. LSUIElement. Developer ID, hardened runtime, notarized. Not sandboxed.
+
+## Cut from v1
+Multiple accounts per provider, status-line feeds and wrappers, declarative JSON providers,
+command providers, 95% critical state, per-window thresholds, local-log cost estimates.
+
+## Milestones
+1. QuotaKit + Codex + Claude (usage and plan name) + popover cards + menu bar hourglass
+   states + dynamic Dock icon.
+   Plan readers for all four providers (all sources verified locally).
+2. Antigravity local service (verify discovery and live GetUserStatus first), Cursor (verify API-key
+   exchange live first), notifications, Settings.
+3. Polish: named profiles, release signing.
+
+## History
+- v4: Codex (gpt-6.2-astra high) and agy (gemini-4-neon-high) review; their accepted fixes are
+  folded in above.
+- v5: status-line feeds dropped; one account per provider; 5 min everywhere; product title with
+  plan name underneath on every card; plan sources verified for all four (blank if missing).
+- v6: name Tokenglass; hourglass menu bar icon; dynamic Dock icon on by default; provider logos.
+
+## Changes made while building (2026-12-05)
+
+- Claude and Cursor sign-ins are read through `/usr/bin/security`, the tool their CLIs store them
+  with, so no Keychain prompt appears. "Allow access" remains only as a fallback.
+- Antigravity usage comes from `agy usage --json` (run with `--log-file /dev/null`), which works
+  without the Antigravity app open. The plan still comes from Antigravity's cached user status.
+- Cursor needs no API key setup: the Cursor CLI's stored API key is exchanged for a short-lived
+  token, with the CLI's current token as the fallback. Plan from `GetPlanInfo`.
+- The menu bar uses NSStatusItem and NSPopover; SwiftUI's MenuBarExtra looped on a custom image.
+- Icons (owner decision): the menu bar shows the tightest provider's logo and its percent left
+  (orange when low, red with the reset countdown when out). The Dock icon was removed; the app
+  is menu-bar only, with a static hourglass as its Finder icon.

@@ -1,0 +1,6 @@
+# Blank issues stay enabled so a feature request has somewhere to go.
+blank_issues_enabled: true
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/ebrindley/Tokenglass/security/advisories/new
+    about: Report privately, not as a public issue. Anything that exposes a sign-in token belongs here.

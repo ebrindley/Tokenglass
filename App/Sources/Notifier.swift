@@ -1,0 +1,92 @@
+import AppKit
+import TokenglassKit
+import UserNotifications
+
+/// Posts one notification when a provider turns low and another when it runs out.
+/// It stays quiet until that provider recovers, so a plan sitting at 12% doesn't repeat.
+@MainActor
+final class Notifier: NSObject, UNUserNotificationCenterDelegate {
+    private enum Level: Int { case fine, low, out }
+
+    private let engine: UsageEngine
+    private var notified: [ProviderID: Level] = [:]
+
+    init(engine: UsageEngine) {
+        self.engine = engine
+        super.init()
+        UNUserNotificationCenter.current().delegate = self
+        track()
+    }
+
+    private func track() {
+        withObservationTracking {
+            check()
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.track() }
+        }
+    }
+
+    private func check() {
+        let now = Date()
+        for snapshot in engine.visible {
+            let id = snapshot.provider
+            let status = engine.status(of: id)
+            let level: Level
+            switch status {
+            case .ok: level = .fine
+            case .low: level = .low
+            case .out: level = .out
+            // Sign-in, stale and error states say nothing new about the quota.
+            default: continue
+            }
+            let previous = notified[id] ?? .fine
+            notified[id] = level
+            guard level.rawValue > previous.rawValue,
+                  UserDefaults.standard.bool(forKey: Prefs.notify),
+                  let reading = snapshot.observation else { continue }
+            post(id: id, level: level, reading: reading, now: now)
+        }
+    }
+
+    private func post(id: ProviderID, level: Level, reading: UsageReading, now: Date) {
+        let windows = StatusEvaluator.liveWindows(reading, now: now)
+        let content = UNMutableNotificationContent()
+        if level == .out {
+            let blocking = windows.filter { $0.limitReached || ($0.remaining ?? 1) <= 0 }
+            let window = blocking.min { ($0.resetsAt ?? .distantFuture) < ($1.resetsAt ?? .distantFuture) }
+            content.title = "\(id.displayName) is out"
+            content.body = [window.map { "\($0.label) limit reached." },
+                            window?.resetsAt.map { "Resets \(DurationText.reset($0, now: now))." }]
+                .compactMap { $0 }.joined(separator: " ")
+            content.sound = .default
+        } else {
+            let window = windows.filter { $0.remaining != nil }.min { ($0.remaining ?? 1) < ($1.remaining ?? 1) }
+            content.title = "\(id.displayName) is running low"
+            content.body = [window.map { "\(Int((($0.remaining ?? 0) * 100).rounded()))% of \($0.label.lowercased()) left." },
+                            window?.resetsAt.map { "Resets \(DurationText.reset($0, now: now))." }]
+                .compactMap { $0 }.joined(separator: " ")
+        }
+        let request = UNNotificationRequest(identifier: "\(id.rawValue)-\(level)", content: content, trigger: nil)
+
+        // Permission is asked the first time there is something to say, not at launch.
+        // Asked each time rather than remembered: the answer can arrive after the request
+        // returns, and the user can change it in System Settings.
+        Task {
+            let center = UNUserNotificationCenter.current()
+            switch await center.notificationSettings().authorizationStatus {
+            case .authorized, .provisional, .ephemeral:
+                try? await center.add(request)
+            case .notDetermined:
+                if (try? await center.requestAuthorization(options: [.alert, .sound])) == true {
+                    try? await center.add(request)
+                }
+            default:
+                break
+            }
+        }
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        [.banner, .sound]
+    }
+}

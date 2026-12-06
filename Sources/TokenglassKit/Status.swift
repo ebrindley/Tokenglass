@@ -1,0 +1,173 @@
+import Foundation
+
+public enum ProviderStatus: Sendable, Equatable {
+    case ok
+    case low
+    case out
+    case signedOut(fix: String)
+    case stale
+    case error(String)
+    case noData
+
+    /// Higher is worse; the worst provider drives the menu bar icon.
+    public var severity: Int {
+        switch self {
+        case .out: 6
+        case .low: 5
+        case .signedOut: 4
+        case .error: 3
+        case .stale: 2
+        case .noData: 1
+        case .ok: 0
+        }
+    }
+}
+
+/// Everything the UI knows about one provider.
+public struct ProviderSnapshot: Sendable, Equatable {
+    public var provider: ProviderID
+    public var available: Bool
+    public var observation: UsageReading?
+    public var lastError: ProviderError?
+    public var lastAttempt: Date?
+
+    public init(provider: ProviderID, available: Bool, observation: UsageReading? = nil, lastError: ProviderError? = nil, lastAttempt: Date? = nil) {
+        self.provider = provider
+        self.available = available
+        self.observation = observation
+        self.lastError = lastError
+        self.lastAttempt = lastAttempt
+    }
+}
+
+public struct StatusPolicy: Sendable, Equatable {
+    public var lowThreshold: Double
+    public var refreshInterval: TimeInterval
+    /// A reading older than this many missed intervals is stale.
+    public var staleAfterIntervals: Double
+
+    public init(lowThreshold: Double = 0.20, refreshInterval: TimeInterval = 300, staleAfterIntervals: Double = 3) {
+        self.lowThreshold = lowThreshold
+        self.refreshInterval = refreshInterval
+        self.staleAfterIntervals = staleAfterIntervals
+    }
+
+    public static let `default` = StatusPolicy()
+}
+
+public enum StatusEvaluator {
+    /// Windows that still count at `now`: a window whose reset time has passed is no longer
+    /// known, so it neither blocks nor warns.
+    public static func liveWindows(_ observation: UsageReading, now: Date) -> [UsageWindow] {
+        observation.windows.filter { window in
+            guard let reset = window.resetsAt else { return true }
+            return reset > now
+        }
+    }
+
+    public static func status(of snapshot: ProviderSnapshot, now: Date, policy: StatusPolicy) -> ProviderStatus {
+        guard let observation = snapshot.observation else {
+            switch snapshot.lastError {
+            case .signedOut(let fix): return .signedOut(fix: fix)
+            case .keychainNeedsAccess: return .signedOut(fix: ProviderError.keychainNeedsAccess.message)
+            case .failed(let detail): return .error(detail)
+            case .rateLimited, .notInstalled, nil: return .noData
+            }
+        }
+
+        let windows = liveWindows(observation, now: now)
+        let isOut = (observation.blocked && windows.count == observation.windows.count)
+            || windows.contains { $0.limitReached }
+        if isOut { return .out }
+
+        if case .signedOut(let fix) = snapshot.lastError { return .signedOut(fix: fix) }
+        if snapshot.lastError == .keychainNeedsAccess { return .signedOut(fix: ProviderError.keychainNeedsAccess.message) }
+
+        let age = now.timeIntervalSince(observation.observedAt)
+        if age > policy.refreshInterval * policy.staleAfterIntervals { return .stale }
+
+        let lowest = windows.compactMap(\.remaining).min()
+        if let lowest, lowest <= policy.lowThreshold { return .low }
+        return .ok
+    }
+}
+
+/// The combined state that the menu bar and Dock icons draw.
+public struct OverallStatus: Sendable, Equatable {
+    public var status: ProviderStatus
+    /// Provider that drives the icon (worst state, then least left).
+    public var focus: ProviderID?
+    /// Least remaining fraction across providers with live numbers.
+    public var lowestRemaining: Double?
+    /// For `.out`: the soonest reset among blocking windows of the focus provider.
+    public var resetsAt: Date?
+    /// Least remaining fraction of the focus provider, so a number shown next to its logo is its own.
+    public var focusRemaining: Double?
+
+    public init(status: ProviderStatus, focus: ProviderID?, lowestRemaining: Double?, resetsAt: Date?, focusRemaining: Double? = nil) {
+        self.status = status
+        self.focus = focus
+        self.lowestRemaining = lowestRemaining
+        self.resetsAt = resetsAt
+        self.focusRemaining = focusRemaining
+    }
+
+    public static func compute(_ snapshots: [ProviderSnapshot], now: Date, policy: StatusPolicy) -> OverallStatus {
+        var best: (snapshot: ProviderSnapshot, status: ProviderStatus, remaining: Double)?
+        var lowest: Double?
+        for snapshot in snapshots where snapshot.available {
+            let status = StatusEvaluator.status(of: snapshot, now: now, policy: policy)
+            let remaining = snapshot.observation
+                .map { StatusEvaluator.liveWindows($0, now: now).compactMap(\.remaining).min() ?? 1 } ?? 1
+            if snapshot.observation != nil { lowest = min(lowest ?? 1, remaining) }
+            if let current = best {
+                if status.severity > current.status.severity
+                    || (status.severity == current.status.severity && remaining < current.remaining) {
+                    best = (snapshot, status, remaining)
+                }
+            } else {
+                best = (snapshot, status, remaining)
+            }
+        }
+        guard let best else { return OverallStatus(status: .noData, focus: nil, lowestRemaining: nil, resetsAt: nil) }
+        var resetsAt: Date?
+        if best.status == .out, let observation = best.snapshot.observation {
+            let windows = StatusEvaluator.liveWindows(observation, now: now)
+            let blocking = windows.filter { $0.limitReached || ($0.remaining ?? 1) <= 0 }
+            resetsAt = (blocking.isEmpty ? windows : blocking).compactMap(\.resetsAt).min()
+        }
+        return OverallStatus(status: best.status, focus: best.snapshot.provider, lowestRemaining: lowest, resetsAt: resetsAt,
+                             focusRemaining: best.snapshot.observation == nil ? nil : best.remaining)
+    }
+}
+
+public enum DurationText {
+    /// Reset time in the user's own time zone, which the sources report in UTC:
+    /// "in 1h 32m (4:59 PM PST)" within a day, otherwise "Fri 9:00 AM PST (6d 3h)".
+    public static func reset(_ date: Date, now: Date, timeZone: TimeZone = .current, locale: Locale = .current) -> String {
+        let formatter = DateFormatter()
+        formatter.timeZone = timeZone
+        formatter.locale = locale
+        let soon = date.timeIntervalSince(now) < 86_400
+        formatter.setLocalizedDateFormatFromTemplate(soon ? "jmmz" : "EEEjmmz")
+        let clock = formatter.string(from: date)
+        return soon ? "in \(short(until: date, now: now)) (\(clock))" : "\(clock) (\(short(until: date, now: now)))"
+    }
+
+    /// "42m", "3h 12m", "3d 4h".
+    public static func short(until date: Date, now: Date) -> String {
+        let seconds = max(0, Int(date.timeIntervalSince(now)))
+        let days = seconds / 86_400, hours = (seconds % 86_400) / 3_600, minutes = (seconds % 3_600) / 60
+        if days > 0 { return hours > 0 ? "\(days)d \(hours)h" : "\(days)d" }
+        if hours > 0 { return minutes > 0 ? "\(hours)h \(minutes)m" : "\(hours)h" }
+        return "\(max(minutes, seconds > 0 ? 1 : 0))m"
+    }
+
+    /// Compact form for the menu bar and Dock badge: "42m", "3h", "3d".
+    public static func compact(until date: Date, now: Date) -> String {
+        let seconds = max(0, Int(date.timeIntervalSince(now)))
+        if seconds >= 86_400 { return "\(seconds / 86_400)d" }
+        if seconds >= 3_600 { return "\(seconds / 3_600)h" }
+        return "\(max(1, seconds / 60))m"
+    }
+}
