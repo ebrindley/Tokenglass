@@ -66,6 +66,62 @@ func fixture(_ name: String) throws -> Data {
         #expect(obs.notes[own + 1].hasPrefix("  Composer 2.5"))
     }
 
+    private func usage(pools: String = #""autoPercentUsed":100,"apiPercentUsed":42.5"#, spend: String? = nil) -> Data {
+        let limit = spend.map { #","spendLimitUsage":\#($0)"# } ?? ""
+        return Data(#"{"billingCycleEnd":"1797060277000","planUsage":{\#(pools)}\#(limit)}"#.utf8)
+    }
+
+    @Test func fullPoolShowsZeroLeftWithoutBlocking() throws {
+        let obs = try CursorDecoder.observation(usageJSON: usage(), planJSON: nil, now: Date(timeIntervalSince1970: 1_790_000_000))
+        #expect(obs.windows.map(\.limitReached) == [false, false])
+        #expect(obs.windows[0].remaining == 0)
+        #expect(obs.windows[0].detail == ["Included usage used up"])
+        #expect(obs.windows[1].detail.isEmpty)
+        let snapshot = ProviderSnapshot(provider: .cursor, available: true, observation: obs)
+        let status = StatusEvaluator.status(of: snapshot, now: obs.observedAt, policy: .default)
+        #expect(status == .low)
+    }
+
+    @Test func fullMonthlyFallbackPoolIsNotBlocking() throws {
+        let obs = try CursorDecoder.observation(usageJSON: usage(pools: #""totalPercentUsed":130"#), planJSON: nil, now: Date())
+        #expect(obs.windows.map(\.label) == ["Monthly"])
+        #expect(!obs.windows[0].limitReached)
+        #expect(obs.windows[0].detail == ["Included usage used up"])
+    }
+
+    @Test(arguments: [
+        (#"{"limitType":"user","individualLimit":5000,"individualUsed":964,"individualRemaining":4036}"#, "On-demand: $40.36 of $50.00 left"),
+        (#"{"limitType":"user","individualLimit":"5000","individualRemaining":"4036"}"#, "On-demand: $40.36 of $50.00 left"),
+        (#"{"limitType":"team","pooledLimit":"100000","pooledRemaining":25000}"#, "On-demand: $250.00 of $1000.00 left"),
+    ])
+    func onDemandLineFromSpendLimit(spend: String, line: String) throws {
+        let obs = try CursorDecoder.observation(usageJSON: usage(spend: spend), planJSON: nil, now: Date())
+        #expect(obs.windows.last?.detail.last == line)
+    }
+
+    @Test(arguments: [
+        #"{"limitType":"user"}"#,
+        #"{"limitType":"user","individualLimit":5000}"#,
+        #"{"limitType":"team","individualLimit":5000,"individualRemaining":4000}"#,
+        #"{"limitType":"user","individualLimit":"lots","individualRemaining":"4036"}"#,
+        #"[]"#,
+    ])
+    func noOnDemandLineWithoutLimitAndRemaining(spend: String) throws {
+        let obs = try CursorDecoder.observation(usageJSON: usage(spend: spend), planJSON: nil, now: Date())
+        #expect(!obs.windows.flatMap(\.detail).contains { $0.hasPrefix("On-demand") })
+        #expect(!obs.notes.contains { $0.hasPrefix("On-demand") })
+    }
+
+    @Test func planNameComesFromTheCLIWhenItAnswers() throws {
+        let about = Data(#"{"cliVersion":"1","subscriptionTier":"Pro","userEmail":"user@example.invalid"}"#.utf8)
+        #expect(CursorDecoder.planName(aboutJSON: about) == "Cursor Pro")
+        #expect(CursorDecoder.planName(aboutJSON: Data(#"{"subscriptionTier":""}"#.utf8)) == nil)
+        #expect(CursorDecoder.planName(aboutJSON: Data("not json".utf8)) == nil)
+        let obs = try CursorDecoder.observation(usageJSON: fixture("cursor-usage"), planJSON: fixture("cursor-plan"),
+                                                cliPlanName: "Cursor Ultra", now: Date())
+        #expect(obs.planName == "Cursor Ultra")
+    }
+
     @Test func jwtExpiryReadsExpClaim() {
         let payload = Data(#"{"exp":1797060277}"#.utf8).base64EncodedString()
             .replacingOccurrences(of: "=", with: "")

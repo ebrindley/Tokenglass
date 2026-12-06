@@ -61,8 +61,11 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
             content.sound = .default
         } else {
             let window = windows.filter { $0.remaining != nil }.min { ($0.remaining ?? 1) < ($1.remaining ?? 1) }
-            content.title = "\(id.displayName) is running low"
-            content.body = [window.map { "\(Int((($0.remaining ?? 0) * 100).rounded()))% of \($0.label.lowercased()) left." },
+            // A full pool of Cursor's included usage is not a block, so it is not worded as running low.
+            let usedUp = id == .cursor && (window?.remaining ?? 1) <= 0
+            content.title = usedUp ? "\(id.displayName) included usage is used up" : "\(id.displayName) is running low"
+            content.body = [usedUp ? window.map { "\($0.label): 100% of included usage." }
+                                   : window.map { "\(Int((($0.remaining ?? 0) * 100).rounded()))% of \($0.label.lowercased()) left." },
                             window?.resetsAt.map { "Resets \(DurationText.reset($0, now: now))." }]
                 .compactMap { $0 }.joined(separator: " ")
         }
