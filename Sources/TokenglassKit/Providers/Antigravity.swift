@@ -57,11 +57,11 @@ public enum AntigravityDecoder {
         let iso = ISO8601DateFormatter()
         var windows: [UsageWindow] = []
         for group in groups {
-            let groupLabel = shortGroupName(group["name"] as? String ?? "")
+            let groupLabel = group["name"] as? String ?? ""
             var buckets: [UsageWindow] = []
             for bucket in group["buckets"] as? [[String: Any]] ?? [] {
                 guard let fraction = (bucket["remaining_fraction"] as? NSNumber)?.doubleValue else { continue }
-                let window = (bucket["window"] as? String) == "5h" ? "5-hour" : "Weekly"
+                let window = (bucket["window"] as? String) == "5h" ? "5h limit" : "Weekly limit"
                 // An unused group reports the epoch as its reset time.
                 let reset = (bucket["reset_time"] as? String).flatMap(iso.date(from:)).flatMap { $0.timeIntervalSince1970 > 0 ? $0 : nil }
                 buckets.append(UsageWindow(
@@ -75,30 +75,18 @@ public enum AntigravityDecoder {
         return UsageReading(provider: .antigravity, planName: planName, observedAt: now, windows: windows)
     }
 
-    /// The weekly limit is the group's bar, named after the group; the 5-hour limit is a line
-    /// under it. Both still count for status. A group that has not been used shows only its bar.
+    /// The weekly limit is the group's bar, named as agy names the group ("Gemini Models"); the
+    /// 5-hour limit is a line under it. Both still count for status.
     static func arrange(_ buckets: [UsageWindow], group: String) -> [UsageWindow] {
-        guard var bar = buckets.first(where: { $0.label == "Weekly" }) ?? buckets.first else { return [] }
-        let unused = buckets.allSatisfy { $0.resetsAt == nil && ($0.remaining ?? 1) >= 1 }
-        bar.label = group.isEmpty ? "Usage" : group
-        if unused {
-            bar.note = "not used yet"
-            return [bar]
-        }
+        guard var bar = buckets.first(where: { $0.label == "Weekly limit" }) ?? buckets.first else { return [] }
+        if !group.isEmpty { bar.label = group }
         var result = [bar]
         for other in buckets where other.id != bar.id {
             var line = other
-            line.label = other.label == "5-hour" ? "5h" : other.label
             line.display = .companion(of: bar.id)
             result.append(line)
         }
         return result
-    }
-
-    /// "Gemini Models" -> "Gemini", "Claude and GPT models" -> "Claude & GPT".
-    static func shortGroupName(_ name: String) -> String {
-        name.replacingOccurrences(of: #"\s+[Mm]odels$"#, with: "", options: .regularExpression)
-            .replacingOccurrences(of: " and ", with: " & ")
     }
 }
 

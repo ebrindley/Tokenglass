@@ -9,15 +9,17 @@ func fixture(_ name: String, extension ext: String = "json") throws -> Data {
 
 @Suite struct CodexDecoderTests {
     @Test func proAccountHasOnlyWeeklyWindowAndPlan() throws {
-        let obs = try CodexDecoder.observation(account: fixture("codex-account"), rateLimits: fixture("codex-ratelimits-pro"), now: Date())
+        let obs = try CodexDecoder.observation(account: fixture("codex-account"), rateLimits: fixture("codex-ratelimits-pro"), now: Date(),
+                                               timeZone: TimeZone(identifier: "America/New_York")!, locale: Locale(identifier: "en_US"))
         #expect(obs.planName == "ChatGPT Pro")
         #expect(obs.windows.count == 1)
         let weekly = try #require(obs.windows.first)
-        #expect(weekly.label == "Weekly")
+        #expect(weekly.label == "Weekly limit")
         #expect(abs((weekly.remaining ?? 0) - 0.59) < 0.0001)
         #expect(weekly.resetsAt == Date(timeIntervalSince1970: 1_797_024_081))
         #expect(!obs.blocked)
-        #expect(obs.notes == ["Credits: 58777"])
+        // A used reset is not offered; the available one shows when it expires.
+        #expect(obs.lines == ["Full reset · expires Dec 26 at 12:57\u{202F}AM EST", "58,777 credits remaining"])
     }
 
     @Test func blockedPlusAccountIsOutAndClampsOverHundred() throws {
@@ -26,7 +28,7 @@ func fixture(_ name: String, extension ext: String = "json") throws -> Data {
         #expect(obs.planName == "ChatGPT Plus")
         #expect(obs.blocked)
         // Weekly is the bar; the 5-hour limit is a line under it and still blocks.
-        #expect(obs.windows.map(\.label) == ["Weekly", "5h"])
+        #expect(obs.windows.map(\.label) == ["Weekly limit", "5h limit"])
         #expect(obs.windows[1].display == .companion(of: obs.windows[0].id))
         #expect(obs.windows[1].remaining == 0)
         #expect(obs.windows[1].limitReached)
@@ -55,7 +57,7 @@ func fixture(_ name: String, extension ext: String = "json") throws -> Data {
     @Test func autoAndApiWindowsResetAtCycleEnd() throws {
         let obs = try CursorDecoder.observation(usageJSON: fixture("cursor-usage"), planJSON: fixture("cursor-plan"), now: Date())
         #expect(obs.planName == "Cursor Pro")
-        #expect(obs.windows.map(\.label) == ["Cursor models", "Other models"])
+        #expect(obs.windows.map(\.label) == ["Cursor Models", "Other Models"])
         #expect(abs((obs.windows[1].remaining ?? 0) - 0.8122) < 0.001)
         #expect(obs.windows[0].resetsAt == Date(timeIntervalSince1970: 1_797_060_277))
     }
@@ -94,10 +96,10 @@ func fixture(_ name: String, extension ext: String = "json") throws -> Data {
     }
 
     @Test(arguments: [
-        (#"{"limitType":"user","individualLimit":5000,"individualUsed":964,"individualRemaining":4036}"#, "On-demand: $40.36 of $50.00 left"),
-        (#"{"limitType":"user","individualLimit":"5000","individualRemaining":"4036"}"#, "On-demand: $40.36 of $50.00 left"),
-        (#"{"limitType":"user","individualLimit":"5e3","individualRemaining":"4036"}"#, "On-demand: $40.36 of $50.00 left"),
-        (#"{"limitType":"team","pooledLimit":"100000","pooledRemaining":25000}"#, "On-demand: $250.00 of $1000.00 left"),
+        (#"{"limitType":"user","individualLimit":5000,"individualUsed":964,"individualRemaining":4036}"#, "On-demand: $9.64 of $50.00 used"),
+        (#"{"limitType":"user","individualLimit":"5000","individualRemaining":"4036"}"#, "On-demand: $9.64 of $50.00 used"),
+        (#"{"limitType":"user","individualLimit":"5e3","individualRemaining":"4036"}"#, "On-demand: $9.64 of $50.00 used"),
+        (#"{"limitType":"team","pooledLimit":"100000","pooledRemaining":25000}"#, "On-demand: $750.00 of $1000.00 used"),
     ])
     func onDemandLineFromSpendLimit(spend: String, line: String) throws {
         let obs = try CursorDecoder.observation(usageJSON: usage(spend: spend), planJSON: nil, now: Date())
@@ -141,22 +143,22 @@ func fixture(_ name: String, extension ext: String = "json") throws -> Data {
     @Test func groupsBecomeLabelledWindows() throws {
         let obs = try AntigravityDecoder.observation(usageJSON: fixture("agy-usage"), planName: "Google AI Pro", now: Date())
         // Each group's weekly limit is its bar; the 5-hour limit is a line under it.
-        #expect(obs.windows.map(\.label) == ["Gemini", "5h", "Claude & GPT"])
+        #expect(obs.windows.map(\.label) == ["Gemini Models", "5h limit", "Claude and GPT models"])
         #expect(obs.windows[0].id == "gemini-weekly")
         #expect(obs.windows[1].display == .companion(of: "gemini-weekly"))
         // Gemini's empty 5-hour limit still blocks.
         #expect(obs.windows[1].limitReached)
-        // An unused group reports the epoch; that is no reset time, and it shows only its bar.
+        // An unused group reports the epoch; that is no reset time.
         #expect(obs.windows[2].resetsAt == nil)
-        #expect(obs.windows[2].note == "not used yet")
+        #expect(obs.windows[2].remaining == 1)
     }
 
     @Test func weeklyIsTheBarWhicheverHasLessLeft() {
-        let weekly = UsageWindow(id: "w", label: "Weekly", remaining: 0.96, resetsAt: Date())
-        let session = UsageWindow(id: "s", label: "5-hour", remaining: 0.87, resetsAt: Date())
-        let arranged = AntigravityDecoder.arrange([session, weekly], group: "Gemini")
+        let weekly = UsageWindow(id: "w", label: "Weekly limit", remaining: 0.96, resetsAt: Date())
+        let session = UsageWindow(id: "s", label: "5h limit", remaining: 0.87, resetsAt: Date())
+        let arranged = AntigravityDecoder.arrange([session, weekly], group: "Gemini Models")
         #expect(arranged.map(\.id) == ["w", "s"])
-        #expect(arranged.map(\.label) == ["Gemini", "5h"])
+        #expect(arranged.map(\.label) == ["Gemini Models", "5h limit"])
         #expect(arranged[1].display == .companion(of: "w"))
         #expect(arranged.allSatisfy { $0.affectsProviderStatus })
     }

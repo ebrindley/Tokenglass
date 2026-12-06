@@ -1,8 +1,8 @@
 # Tokenglass
 
-A macOS menu bar app that shows how much AI subscription usage you have left:
+A macOS menu bar app that shows how much of your AI subscription limits you have used:
 Claude, Codex (ChatGPT plan), Antigravity and Cursor. The menu bar shows the logo of the plan
-closest to its limit and what it has left, turning orange when low and red when out.
+closest to its limit and how much of it is used, turning orange when low and red when out.
 
 Tokenglass only reads. It installs nothing into the tools it watches.
 

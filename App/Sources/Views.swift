@@ -136,7 +136,8 @@ struct ProviderCard: View {
         let status = engine.status(of: snapshot.provider)
         let reading = snapshot.observation
         // The headline is the bars' number (the weekly limit); lines under a bar, such as the
-        // 5-hour limit, show their own number and still colour the card.
+        // 5-hour limit, show their own number and still colour the card. Everything reads as
+        // the share used, the way Claude, Cursor and most meters show it.
         let counted = reading.map { StatusEvaluator.statusWindows($0, now: now) }?.filter { $0.remaining != nil } ?? []
         let main = (counted.contains { $0.display == .bar } ? counted.filter { $0.display == .bar } : counted)
             .min { ($0.remaining ?? 1) < ($1.remaining ?? 1) }
@@ -151,7 +152,7 @@ struct ProviderCard: View {
                 }
                 Spacer()
                 if let remaining = main?.remaining {
-                    Text("\(Int((remaining * 100).rounded()))% left")
+                    Text("\(UsedText.percent(remaining)) used")
                         .font(.title3.monospacedDigit().weight(.semibold))
                         .foregroundStyle(status == .ok ? Color.primary : status.color)
                 } else if engine.refreshing.contains(snapshot.provider) {
@@ -177,6 +178,11 @@ struct ProviderCard: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
+            }
+
+            ForEach(reading?.lines ?? [], id: \.self) { line in
+                Text(line).font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             if reading?.windows.isEmpty == true {
@@ -262,7 +268,7 @@ private struct WindowRow: View {
                     Capsule().fill(.quaternary)
                     Capsule()
                         .fill(barColor)
-                        .frame(width: proxy.size.width * CGFloat(window.remaining ?? 0))
+                        .frame(width: proxy.size.width * CGFloat(1 - (window.remaining ?? 1)))
                 }
             }
             .frame(height: 6)
@@ -276,7 +282,7 @@ private struct WindowRow: View {
     }
 
     var percentText: String {
-        window.remaining.map { "\(Int(($0 * 100).rounded()))%" } ?? ""
+        window.remaining.map { "\(UsedText.percent($0)) used" } ?? ""
     }
 
     var barColor: Color {
@@ -284,7 +290,7 @@ private struct WindowRow: View {
         case .low: .orange
         case .out: .red
         case .stale, .noData: .gray
-        default: .green
+        default: .accentColor
         }
     }
 }
@@ -312,7 +318,12 @@ private struct SignInNotice: View {
     }
 }
 
-/// A second limit under a bar, as one line: "5h 87% · resets in 11m (2:15 PM PST)".
+/// "62%" for a window with 38% left.
+enum UsedText {
+    static func percent(_ remaining: Double) -> String { "\(Int(((1 - remaining) * 100).rounded()))%" }
+}
+
+/// A second limit under a bar, as one line: "5h limit 13% used · resets in 11m (2:15 PM PST)".
 private struct CompanionLine: View {
     let window: UsageWindow
     let status: ProviderStatus
@@ -322,7 +333,7 @@ private struct CompanionLine: View {
 
     var body: some View {
         let sameReset = window.resetsAt.flatMap { own in parentReset.map { abs(own.timeIntervalSince($0)) < 60 } } ?? false
-        let amount = window.limitReached ? "limit reached" : window.remaining.map { "\(Int(($0 * 100).rounded()))%" }
+        let amount = window.limitReached ? (window.label.lowercased().hasSuffix("limit") ? "reached" : "limit reached") : window.remaining.map { "\(UsedText.percent($0)) used" }
         let reset = sameReset ? nil : window.resetsAt.map { "resets \(DurationText.reset($0, now: now))" }
         Text(([[window.label, amount].compactMap { $0 }.joined(separator: " ")] + [reset].compactMap { $0 }).joined(separator: " · "))
             .font(.caption.monospacedDigit())

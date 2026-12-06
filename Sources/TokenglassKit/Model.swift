@@ -110,15 +110,19 @@ public struct UsageReading: Sendable, Equatable {
     public var windows: [UsageWindow]
     /// The source confirms ordinary use is blocked (not just a window at 0%).
     public var blocked: Bool
-    /// Extra detail lines for the expanded card, e.g. a credit balance.
+    /// Lines shown on the card under the bars, such as limit resets and a credit balance.
+    public var lines: [String]
+    /// Extra detail lines for the expanded card.
     public var notes: [String]
 
-    public init(provider: ProviderID, planName: String?, observedAt: Date, windows: [UsageWindow], blocked: Bool = false, notes: [String] = []) {
+    public init(provider: ProviderID, planName: String?, observedAt: Date, windows: [UsageWindow], blocked: Bool = false,
+                lines: [String] = [], notes: [String] = []) {
         self.provider = provider
         self.planName = planName
         self.observedAt = observedAt
         self.windows = windows
         self.blocked = blocked
+        self.lines = lines
         self.notes = notes
     }
 

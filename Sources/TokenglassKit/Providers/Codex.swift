@@ -30,6 +30,13 @@ public enum CodexDecoder {
         var rateLimitReachedType: String?
     }
 
+    struct ResetCredits: Decodable {
+        struct Credit: Decodable { var status: String?; var expiresAt: Double?; var title: String? }
+        var credits: [Credit]?
+    }
+
+    struct ResetCreditsResult: Decodable { var rateLimitResetCredits: ResetCredits? }
+
     struct RateLimitsResult: Decodable {
         var ordinaryUsageAllowed: Bool?
         var rateLimits: Limit?
@@ -46,8 +53,8 @@ public enum CodexDecoder {
 
     static func windowLabel(minutes: Int?) -> String {
         switch minutes {
-        case 300: "5-hour"
-        case 10_080: "Weekly"
+        case 300: "5h limit"
+        case 10_080: "Weekly limit"
         case 43_200, 44_640: "Monthly"
         case let m? where m % 1_440 == 0: "\(m / 1_440)-day"
         case let m? where m % 60 == 0: "\(m / 60)-hour"
@@ -56,16 +63,16 @@ public enum CodexDecoder {
         }
     }
 
-    /// The weekly window is the bar; a 5-hour window of the same bucket is a line under it
-    /// ("5h"). Both still count for status.
+    /// The weekly window is the bar; a 5-hour window of the same bucket is a line under it.
+    /// Both still count for status.
     static func weeklyFirst(_ windows: [UsageWindow]) -> [UsageWindow] {
         func bucket(_ window: UsageWindow) -> Substring { window.id.split(separator: ".").first ?? "" }
         var result: [UsageWindow] = []
-        for window in windows where !window.label.hasSuffix("5-hour") { result.append(window) }
-        for window in windows where window.label.hasSuffix("5-hour") {
+        for window in windows where !window.label.hasSuffix("5h limit") { result.append(window) }
+        for window in windows where window.label.hasSuffix("5h limit") {
             var line = window
-            if let parent = result.first(where: { bucket($0) == bucket(window) && $0.label.hasSuffix("Weekly") }) {
-                line.label = "5h"
+            if let parent = result.first(where: { bucket($0) == bucket(window) && $0.label.hasSuffix("Weekly limit") }) {
+                line.label = "5h limit"
                 line.display = .companion(of: parent.id)
             }
             result.append(line)
@@ -73,7 +80,29 @@ public enum CodexDecoder {
         return result
     }
 
-    public static func observation(account: Data, rateLimits: Data, now: Date) throws -> UsageReading {
+    /// "Full reset · expires Dec 26, 12:57 AM EST", one line per kind of reset still available.
+    static func resetLines(_ resets: ResetCredits?, timeZone: TimeZone, locale: Locale) -> [String] {
+        let available = (resets?.credits ?? []).filter { $0.status == "available" }
+        let formatter = DateFormatter()
+        formatter.timeZone = timeZone
+        formatter.locale = locale
+        formatter.setLocalizedDateFormatFromTemplate("MMMdjmmz")
+        var titles: [String] = []
+        for credit in available {
+            let title = credit.title ?? "Limit reset"
+            if !titles.contains(title) { titles.append(title) }
+        }
+        return titles.map { title in
+            let group = available.filter { ($0.title ?? "Limit reset") == title }
+            let first = group.compactMap(\.expiresAt).min().map { formatter.string(from: Date(timeIntervalSince1970: $0)) }
+            let count = group.count > 1 ? " · \(group.count) available" : ""
+            let expiry = first.map { " · \(group.count > 1 ? "first expires" : "expires") \($0)" } ?? ""
+            return title + count + expiry
+        }
+    }
+
+    public static func observation(account: Data, rateLimits: Data, now: Date,
+                                   timeZone: TimeZone = .current, locale: Locale = .current) throws -> UsageReading {
         let decoder = JSONDecoder()
         let accountResult = try decoder.decode(AccountResult.self, from: account)
         let limits = try decoder.decode(RateLimitsResult.self, from: rateLimits)
@@ -87,7 +116,7 @@ public enum CodexDecoder {
 
         let multipleBuckets = buckets.count > 1
         var windows: [UsageWindow] = []
-        var notes: [String] = []
+        var lines: [String] = []
         var anyReached = false
         var spendCapped = false
         for (key, limit) in buckets {
@@ -108,15 +137,23 @@ public enum CodexDecoder {
             }
             if let credits = limit.credits, credits.hasCredits == true, let balance = credits.balance,
                let value = Double(balance), !multipleBuckets || key == "codex" {
-                notes.append(credits.unlimited == true ? "Credits: unlimited" : "Credits: \(Int(value.rounded()))")
+                let number = NumberFormatter()
+                number.numberStyle = .decimal
+                number.maximumFractionDigits = 0
+                number.locale = locale
+                let amount = number.string(from: NSNumber(value: value.rounded())) ?? "\(Int(value.rounded()))"
+                lines.append(credits.unlimited == true ? "Credits: unlimited" : "\(amount) credits remaining")
             }
         }
         windows = weeklyFirst(windows)
+        // Resets are optional detail: a shape this build does not know never hides the limits.
+        let resets = (try? decoder.decode(ResetCreditsResult.self, from: rateLimits))?.rateLimitResetCredits
+        lines = resetLines(resets, timeZone: timeZone, locale: locale) + lines
 
         let blocked = limits.ordinaryUsageAllowed == false || spendCapped || anyReached
         let planType = accountResult.account?.planType ?? limits.rateLimits?.planType
         return UsageReading(provider: .codex, planName: planName(planType: planType), observedAt: now,
-                           windows: windows, blocked: blocked, notes: notes)
+                           windows: windows, blocked: blocked, lines: lines)
     }
 }
 

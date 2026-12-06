@@ -54,7 +54,7 @@ enum HourglassIcons {
 
     // MARK: Menu bar
 
-    /// The logo of the provider closest to its limit, and how much it has left.
+    /// The logo of the provider closest to its limit, and how much of that limit is used.
     /// Monochrome (template) while all is well, so it matches the menu bar; orange when low and
     /// red when out, with the time until reset instead of a percent.
     static func menuBarImage(overall: OverallStatus, showPercent: Bool, now: Date) -> NSImage {
@@ -73,7 +73,7 @@ enum HourglassIcons {
         case .signedOut, .needsAccess, .error, .unsupported:
             text = "!"
         default:
-            if showPercent, let remaining = overall.focusRemaining { text = "\(Int((remaining * 100).rounded()))%" }
+            if showPercent, let remaining = overall.focusRemaining { text = "\(Int(((1 - remaining) * 100).rounded()))%" }
         }
 
         let glyph: NSImage? = overall.focus.flatMap { Brand.logo($0, color: color, size: glyphSize) }

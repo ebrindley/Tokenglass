@@ -173,7 +173,7 @@ public enum ClaudeDecoder {
             guard row.scoped else {
                 // The 5-hour limit is a line under the weekly bar; it still counts for status.
                 if row.group == "session", let weeklyBar {
-                    return .fromUsedPercent(id: id, label: "5h", usedPercent: row.used, resetsAt: row.reset,
+                    return .fromUsedPercent(id: id, label: "Current session", usedPercent: row.used, resetsAt: row.reset,
                                             limitReached: row.used >= 100, display: .companion(of: weeklyBar))
                 }
                 return .fromUsedPercent(id: id, label: group, usedPercent: row.used, resetsAt: row.reset, limitReached: row.used >= 100)
@@ -187,15 +187,15 @@ public enum ClaudeDecoder {
         }
         let credits = usageCreditsLine(rateLimits["extra_usage"], locale: locale)
         return UsageReading(provider: .claude, planName: planName, observedAt: now, windows: windows,
-                            notes: credits.map { [$0] } ?? [])
+                            lines: credits.map { [$0] } ?? [])
     }
 
-    /// "session" -> "5-hour", "weekly" -> "Weekly", anything new -> its words, capitalised.
+    /// Anthropic's own names: "session" -> "Current session", "weekly" -> "This week", anything new -> its words, capitalised.
     static func groupLabel(_ group: String) -> String {
         switch group {
-        case "session", "five_hour": "5-hour"
-        case "weekly": "Weekly"
-        case "monthly": "Monthly"
+        case "session", "five_hour": "Current session"
+        case "weekly": "This week"
+        case "monthly": "This month"
         default: group.replacingOccurrences(of: "_", with: " ").capitalized
         }
     }

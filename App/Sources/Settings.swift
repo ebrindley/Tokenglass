@@ -50,8 +50,9 @@ struct SettingsView: View {
                 Picker("Check every", selection: $refreshMinutes) {
                     ForEach([2, 5, 10, 15, 30], id: \.self) { Text("\($0) minutes").tag($0) }
                 }
-                Picker("Warn when below", selection: $lowPercent) {
-                    ForEach([10, 15, 20, 25, 30, 40], id: \.self) { Text("\($0)% left").tag($0) }
+                // Stored as the share left; shown as the share used, like the cards.
+                Picker("Warn at", selection: $lowPercent) {
+                    ForEach([40, 30, 25, 20, 15, 10], id: \.self) { Text("\(100 - $0)% used").tag($0) }
                 }
                 Toggle("Notify when a plan runs low or out", isOn: $notify)
             }

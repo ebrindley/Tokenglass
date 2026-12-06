@@ -39,12 +39,16 @@ everything configurable with sensible defaults; easy to add providers.
 If no source reports the plan, the subtitle line is left blank (no placeholder text). The plan
 line is never guessed from limits. Show the plan's observed time only in the expanded card.
 
-Layout: the weekly limit is the bar and the card's headline number, with its reset as time left
-then day and time ("Resets in 6d 2h (Sat 4:59 PM PST)"). A 5-hour limit is one line under it
-("5h 87% · resets in 11m (2:15 PM PST)") and still colours the card. Claude's model-specific limit
-("Fable") is a second bar under the overall one and never colours the card. agy shows one bar per
-model group ("Gemini", "Claude & GPT"). Cursor shows its included-usage pools and on-demand. Show
-only windows the source reports (Codex Pro has no 5-hour window).
+Layout (owner decision): every number is the share used, and bars fill toward the limit, as
+Claude, Cursor and most meters show it. The weekly limit is the bar and the card's headline
+number, with its reset as time left then day and time ("Resets in 6d 2h (Sat 4:59 PM PST)").
+Each card uses its vendor's names: Claude "This week" with a "Fable" bar under it (a
+model-specific limit never colours the card) and "Current session" as a line; Cursor "Cursor
+Models" and "Other Models"; Codex and agy "Weekly limit" bars (agy's named after its groups,
+"Gemini Models") with a "5h limit" line ("5h limit 13% used · resets in 11m (2:15 PM PST)") that
+still colours the card. Under the bars: Codex's available limit resets and credit balance,
+Claude's usage-credits spend and Cursor's on-demand spend, each only when reported. Show only
+windows the source reports (Codex Pro has no 5-hour window).
 
 Codex pool: covers Codex and ChatGPT Work today; if the reported December merge adds chat, the
 card already reflects it because the numbers come from the same pool.
@@ -96,15 +100,15 @@ errors; honour 429/Retry-After. Stale after 3 missed intervals.
 - Popover (MenuBarExtra .window): header (overall state, "updated 1m ago", refresh button). One
   card per provider:
   ```
-  [OpenAI logo] Codex           62% left
+  [OpenAI logo] Codex           38% used
                 ChatGPT Pro
   Weekly   ██████░░░░   resets in 3d 4h
   ▸ more windows
   ```
-  Logo + product name as title, plan name under it (blank if unknown), then the main bar (remaining % and reset
+  Logo + product name as title, plan name under it (blank if unknown), then the main bar (used % and reset
   countdown), expandable extra windows, observed time, and a one-line fix when something is wrong
   ("Run claude auth login", "Allow access", "Add Cursor API key"). Footer: Settings,
-  Quit. Remaining % by default; toggle for used %.
+  Quit. Used % throughout.
 - Refresh on popover open via window-key notification (not onAppear).
 - Settings: General (launch at login via SMAppService with real status and "Approve in Login
   Items" when it requires approval; icon style; % text), Providers (detected tools, enable
@@ -147,7 +151,7 @@ command providers, 95% critical state, per-window thresholds, local-log cost est
 - Cursor needs no API key setup: the Cursor CLI's stored API key is exchanged for a short-lived
   token, with the CLI's current token as the fallback. Plan from `GetPlanInfo`.
 - The menu bar uses NSStatusItem and NSPopover; SwiftUI's MenuBarExtra looped on a custom image.
-- Icons (owner decision): the menu bar shows the tightest provider's logo and its percent left
+- Icons (owner decision): the menu bar shows the tightest provider's logo and its percent used
   (orange when low, red with the reset countdown when out). The Dock icon was removed; the app
   is menu-bar only, with a static hourglass as its Finder icon.
 - Updates (owner decision, 2026-12-06): the app updates itself from GitHub Releases, checking at
