@@ -31,6 +31,7 @@ extension Prefs {
 }
 
 struct SettingsView: View {
+    let engine: UsageEngine
     @AppStorage(Prefs.refreshMinutes) private var refreshMinutes = 5
     @AppStorage(Prefs.lowPercent) private var lowPercent = 20
     @AppStorage(Prefs.notify) private var notify = true
@@ -62,6 +63,14 @@ struct SettingsView: View {
                         }
                     )) {
                         Label { Text(id.displayName) } icon: { ProviderLogo(id: id, size: 14) }
+                    }
+                    if let snapshot = engine.snapshots[id], snapshot.desktopApp, !snapshot.available {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text("\(id.displayName) is installed, but Tokenglass needs its command-line tool to show usage.")
+                                .font(.caption).foregroundStyle(.secondary)
+                            Spacer()
+                            Link("Install", destination: id.commandLineSetupURL).font(.caption)
+                        }
                     }
                 }
                 Text("Tools that aren't installed stay hidden either way.")

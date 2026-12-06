@@ -35,11 +35,28 @@ import Testing
         #expect(StatusEvaluator.status(of: snapshot(remaining: [0.9], age: 901), now: now, policy: policy) == .stale)
     }
 
-    @Test func signedOutKeepsReadingButShowsFix() {
-        let s = snapshot(remaining: [0.9], error: .signedOut(fix: "Open Claude Code to renew access"))
-        #expect(StatusEvaluator.status(of: s, now: now, policy: policy) == .signedOut(fix: "Open Claude Code to renew access"))
+    @Test func signedOutKeepsReadingButShowsCommand() {
+        let s = snapshot(remaining: [0.9], error: .signedOut(for: .claude, expired: true))
+        #expect(StatusEvaluator.status(of: s, now: now, policy: policy) == .signedOut(command: "claude auth login", expired: true))
         let none = ProviderSnapshot(provider: .codex, available: true, lastError: .keychainNeedsAccess)
-        #expect(StatusEvaluator.status(of: none, now: now, policy: policy) == .signedOut(fix: "Allow Keychain access"))
+        #expect(StatusEvaluator.status(of: none, now: now, policy: policy) == .needsAccess)
+    }
+
+    @Test func currentSignInErrorBeatsOldOutReading() {
+        let out = snapshot(remaining: [0.0], blocked: true, reached: true, error: .signedOut(for: .claude))
+        #expect(StatusEvaluator.status(of: out, now: now, policy: policy) == .signedOut(command: "claude auth login", expired: false))
+        let keychain = snapshot(remaining: [0.0], blocked: true, reached: true, error: .keychainNeedsAccess)
+        #expect(StatusEvaluator.status(of: keychain, now: now, policy: policy) == .needsAccess)
+        let other = snapshot(remaining: [0.0], blocked: true, reached: true, error: .failed("offline"))
+        #expect(StatusEvaluator.status(of: other, now: now, policy: policy) == .out, "other errors still leave the reading in charge")
+    }
+
+    @Test func signInMessageHasOneShapeForEveryProvider() {
+        for id in ProviderID.allCases {
+            #expect(ProviderError.signedOut(for: id).message == "Not signed in. Run \(id.signInCommand) in Terminal")
+        }
+        #expect(ProviderError.signedOut(for: .cursor, expired: true).message == "Session expired. Run cursor-agent login in Terminal")
+        #expect(ProviderID.allCases.map(\.signInCommand) == ["claude auth login", "codex login", "agy", "cursor-agent login"])
     }
 
     @Test func overallPicksWorstThenLeastLeft() {

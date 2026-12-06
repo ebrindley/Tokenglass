@@ -1,0 +1,167 @@
+import Foundation
+import Testing
+@testable import TokenglassKit
+
+/// Holds a fetch open until the test lets it finish.
+private actor Gate {
+    private var isOpen = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    func wait() async {
+        if isOpen { return }
+        await withCheckedContinuation { waiters.append($0) }
+    }
+
+    func open() {
+        isOpen = true
+        waiters.forEach { $0.resume() }
+        waiters = []
+    }
+}
+
+private final class StubProvider: UsageProvider, @unchecked Sendable {
+    let id: ProviderID
+    private let lock = NSLock()
+    private var _installed = true
+    private var _desktopApp = false
+    private var _result: Result<UsageReading, ProviderError>
+    private var _gate: Gate?
+    private var _fetches = 0
+
+    init(_ id: ProviderID, result: Result<UsageReading, ProviderError>) {
+        self.id = id
+        _result = result
+    }
+
+    var installed: Bool {
+        get { lock.withLock { _installed } }
+        set { lock.withLock { _installed = newValue } }
+    }
+    var desktopApp: Bool {
+        get { lock.withLock { _desktopApp } }
+        set { lock.withLock { _desktopApp = newValue } }
+    }
+    var result: Result<UsageReading, ProviderError> {
+        get { lock.withLock { _result } }
+        set { lock.withLock { _result = newValue } }
+    }
+    var gate: Gate? {
+        get { lock.withLock { _gate } }
+        set { lock.withLock { _gate = newValue } }
+    }
+    var fetches: Int { lock.withLock { _fetches } }
+
+    func isAvailable() -> Bool { installed }
+    func hasDesktopApp() -> Bool { desktopApp }
+
+    func fetch(interactive: Bool) async throws(ProviderError) -> UsageReading {
+        let (result, gate) = lock.withLock { _fetches += 1; return (_result, _gate) }
+        await gate?.wait()
+        return try result.get()
+    }
+}
+
+private func reading(_ id: ProviderID, remaining: Double = 0.5) -> UsageReading {
+    UsageReading(provider: id, planName: "Plan", observedAt: Date(),
+                 windows: [UsageWindow(id: "w", label: "Weekly", remaining: remaining, resetsAt: nil)])
+}
+
+@MainActor
+private func settle(_ condition: @MainActor () -> Bool) async {
+    for _ in 0..<300 where !condition() { try? await Task.sleep(for: .milliseconds(10)) }
+}
+
+@MainActor @Suite struct EngineInstallationTests {
+    @Test func visibleNeedsInstalledAndTurnedOn() {
+        let claude = StubProvider(.claude, result: .success(reading(.claude)))
+        let codex = StubProvider(.codex, result: .success(reading(.codex)))
+        codex.installed = false
+        codex.desktopApp = true
+        let engine = UsageEngine(providers: [claude, codex], enabled: [.claude, .codex])
+
+        #expect(engine.installed.map(\.provider) == [.claude])
+        #expect(engine.visible.map(\.provider) == [.claude])
+        #expect(engine.snapshots[.codex]?.desktopApp == true)
+        #expect(engine.snapshots[.codex]?.available == false)
+
+        engine.enabled = []
+        #expect(engine.installed.map(\.provider) == [.claude], "turned off is still installed")
+        #expect(engine.visible.isEmpty)
+    }
+
+    @Test func installingLaterShowsTheProviderOnTheNextRecheck() async {
+        let stub = StubProvider(.claude, result: .success(reading(.claude)))
+        stub.installed = false
+        let engine = UsageEngine(providers: [stub])
+        #expect(engine.installed.isEmpty)
+
+        stub.installed = true
+        engine.refreshAll(reason: .menuOpened)
+        #expect(engine.visible.map(\.provider) == [.claude])
+        await settle { engine.snapshots[.claude]?.observation != nil }
+        #expect(engine.snapshots[.claude]?.observation != nil)
+    }
+
+    @Test func uninstallClearsReadingErrorAndBackoff() async {
+        let stub = StubProvider(.claude, result: .success(reading(.claude)))
+        let engine = UsageEngine(providers: [stub])
+        engine.refreshAll(reason: .manual)
+        await settle { engine.snapshots[.claude]?.observation != nil }
+        stub.result = .failure(.failed("offline"))
+        engine.refreshAll(reason: .manual)
+        await settle { engine.snapshots[.claude]?.lastError != nil }
+        #expect(engine.snapshots[.claude]?.observation != nil)
+        #expect(engine.snapshots[.claude]?.lastError != nil)
+
+        stub.installed = false
+        engine.refreshAll(reason: .scheduled)
+        let gone = engine.snapshots[.claude]
+        #expect(gone?.available == false)
+        #expect(gone?.observation == nil)
+        #expect(gone?.lastError == nil)
+        #expect(gone?.lastAttempt == nil)
+
+        // A reinstall starts clean: no leftover backoff holds the first refresh back.
+        stub.installed = true
+        stub.result = .success(reading(.claude, remaining: 0.9))
+        engine.burstCooldown = 0
+        let before = stub.fetches
+        engine.refreshAll(reason: .menuOpened)
+        await settle { engine.snapshots[.claude]?.observation != nil }
+        #expect(stub.fetches == before + 1)
+        #expect(engine.snapshots[.claude]?.observation?.windows.first?.remaining == 0.9)
+    }
+
+    @Test func aFetchFinishingAfterUninstallIsIgnored() async {
+        let stub = StubProvider(.claude, result: .success(reading(.claude)))
+        let gate = Gate()
+        stub.gate = gate
+        let engine = UsageEngine(providers: [stub])
+        engine.refreshAll(reason: .manual)
+        await settle { stub.fetches == 1 }
+
+        stub.installed = false
+        engine.recheckInstallation()
+        #expect(engine.snapshots[.claude]?.available == false)
+        stub.installed = true
+        engine.recheckInstallation()
+        #expect(engine.snapshots[.claude]?.available == true)
+
+        await gate.open()
+        try? await Task.sleep(for: .milliseconds(200))
+        #expect(engine.snapshots[.claude]?.observation == nil, "the old install's result must not come back")
+        #expect(engine.snapshots[.claude]?.lastError == nil)
+    }
+
+    @Test func scheduledTickRechecksInstallationDuringBackoff() async {
+        let stub = StubProvider(.cursor, result: .failure(.failed("offline")))
+        let engine = UsageEngine(providers: [stub])
+        engine.refreshAll(reason: .manual)
+        await settle { engine.snapshots[.cursor]?.lastError != nil }
+
+        stub.installed = false
+        engine.refreshDue()
+        #expect(engine.snapshots[.cursor]?.available == false)
+        #expect(engine.snapshots[.cursor]?.lastError == nil)
+    }
+}

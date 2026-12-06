@@ -70,7 +70,7 @@ enum HourglassIcons {
         switch overall.status {
         case .out:
             text = overall.resetsAt.map { DurationText.compact(until: $0, now: now) }
-        case .signedOut, .error:
+        case .signedOut, .needsAccess, .error:
             text = "!"
         default:
             if showPercent, let remaining = overall.focusRemaining { text = "\(Int((remaining * 100).rounded()))%" }

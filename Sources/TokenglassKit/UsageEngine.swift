@@ -29,6 +29,8 @@ public final class UsageEngine {
     @ObservationIgnored private let providers: [ProviderID: any UsageProvider]
     @ObservationIgnored private var nextDue: [ProviderID: Date] = [:]
     @ObservationIgnored private var failures: [ProviderID: Int] = [:]
+    /// Bumped when a tool is uninstalled, so a fetch that started before then is ignored.
+    @ObservationIgnored private var generation: [ProviderID: Int] = [:]
     @ObservationIgnored private var lastBurst: Date?
     @ObservationIgnored private var loop: Task<Void, Never>?
     /// Minimum gap between menu-open / wake refreshes.
@@ -44,7 +46,15 @@ public final class UsageEngine {
         self.enabled = enabled ?? Set(map.keys)
         self.clock = clock
         for id in map.keys {
-            snapshots[id] = ProviderSnapshot(provider: id, available: map[id]!.isAvailable())
+            snapshots[id] = ProviderSnapshot(provider: id, available: map[id]!.isAvailable(), desktopApp: map[id]!.hasDesktopApp())
+        }
+    }
+
+    /// Providers whose command-line tool is installed, whether or not they are turned on.
+    public var installed: [ProviderSnapshot] {
+        ProviderID.allCases.compactMap { id in
+            guard let snapshot = snapshots[id], snapshot.available else { return nil }
+            return snapshot
         }
     }
 
@@ -87,6 +97,7 @@ public final class UsageEngine {
 
     /// Refreshes every enabled provider whose time has come.
     func refreshDue() {
+        recheckInstallation()
         let now = clock()
         for id in ProviderID.allCases where enabled.contains(id) {
             if (nextDue[id] ?? .distantPast) <= now { refresh(id, interactive: false) }
@@ -96,6 +107,7 @@ public final class UsageEngine {
     /// Menu open, wake and manual refreshes. Menu open and wake share a cooldown and still
     /// respect backoff; manual ignores both.
     public func refreshAll(reason: RefreshReason) {
+        if reason != .scheduled { recheckInstallation() }
         let now = clock()
         switch reason {
         case .menuOpened, .wake:
@@ -122,25 +134,50 @@ public final class UsageEngine {
         refresh(id, interactive: true)
     }
 
+    /// Looks again at which tools are installed. Runs on every tick and refresh, outside the
+    /// failure backoff, so installing or removing a tool shows up without waiting for a retry.
+    public func recheckInstallation() {
+        for id in ProviderID.allCases { syncInstallation(id) }
+    }
+
+    @discardableResult
+    private func syncInstallation(_ id: ProviderID) -> Bool {
+        guard let provider = providers[id], let before = snapshots[id] else { return false }
+        let available = provider.isAvailable()
+        let desktopApp = provider.hasDesktopApp()
+        if before.desktopApp != desktopApp { snapshots[id]?.desktopApp = desktopApp }
+        guard before.available != available else { return available }
+        if available {
+            snapshots[id]?.available = true
+            nextDue[id] = nil
+        } else {
+            // Forget everything about the old install; a fetch still running is dropped by `apply`.
+            generation[id, default: 0] += 1
+            snapshots[id] = ProviderSnapshot(provider: id, available: false, desktopApp: desktopApp)
+            refreshing.remove(id)
+            failures[id] = nil
+            nextDue[id] = nil
+        }
+        return available
+    }
+
     func refresh(_ id: ProviderID, interactive: Bool) {
         guard let provider = providers[id], !refreshing.contains(id) else { return }
-        let available = provider.isAvailable()
-        snapshots[id]?.available = available
-        guard available else {
-            nextDue[id] = clock().addingTimeInterval(policy.refreshInterval)
-            return
-        }
+        guard syncInstallation(id) else { return }
         refreshing.insert(id)
         snapshots[id]?.lastAttempt = clock()
+        let started = generation[id, default: 0]
         Task { [weak self] in
             let result: Result<UsageReading, ProviderError>
             do throws(ProviderError) { result = .success(try await provider.fetch(interactive: interactive)) }
             catch { result = .failure(error) }
-            self?.apply(result, to: id)
+            self?.apply(result, to: id, generation: started)
         }
     }
 
-    func apply(_ result: Result<UsageReading, ProviderError>, to id: ProviderID) {
+    func apply(_ result: Result<UsageReading, ProviderError>, to id: ProviderID, generation started: Int? = nil) {
+        if let started, started != generation[id, default: 0] { return }
+        guard snapshots[id]?.available == true else { return }
         refreshing.remove(id)
         let now = clock()
         switch result {
