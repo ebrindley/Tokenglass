@@ -26,8 +26,8 @@ public struct CursorProvider: UsageProvider {
     /// `cursor-agent`, or `agent` when that is the same tool: other products also install an `agent`.
     func executable() -> URL? {
         if let named = CommandLineTool.find("cursor-agent", home: home) { return named }
-        guard let generic = CommandLineTool.find("agent", home: home) else { return nil }
-        return generic.resolvingSymlinksInPath().path.contains("cursor-agent") ? generic : nil
+        return CommandLineTool.findAll("agent", home: home)
+            .first { $0.resolvingSymlinksInPath().path.contains("cursor-agent") }
     }
 
     public func fetch(interactive: Bool) async throws(ProviderError) -> UsageReading {

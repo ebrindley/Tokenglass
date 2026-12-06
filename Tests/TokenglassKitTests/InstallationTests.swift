@@ -57,6 +57,15 @@ private func insideHome(_ url: URL?, _ home: URL) -> Bool { url?.path.hasPrefix(
         #expect(CursorProvider(home: home, apps: .none).executable()?.lastPathComponent == "cursor-agent")
     }
 
+    @Test func cursorFindsItsAgentBehindAnotherProductsAgent() throws {
+        let home = try makeHome()
+        try install(".npm-global/bin/agent", in: home)
+        let real = try install(".local/share/cursor-agent/versions/1/cursor-agent", in: home)
+        try FileManager.default.createSymbolicLink(at: home.appendingPathComponent(".local/bin/agent"), withDestinationURL: real)
+        #expect(CursorProvider(home: home, apps: .none).executable()?.deletingLastPathComponent().lastPathComponent == "bin")
+        #expect(CursorProvider(home: home, apps: .none).executable()?.resolvingSymlinksInPath().path.contains("cursor-agent") == true)
+    }
+
     @Test func cursorRejectsAnAgentThatIsAnotherTool() throws {
         let home = try makeHome()
         try install(".local/bin/agent", in: home)

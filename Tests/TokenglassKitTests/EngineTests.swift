@@ -147,10 +147,15 @@ private func settle(_ condition: @MainActor () -> Bool) async {
         engine.recheckInstallation()
         #expect(engine.snapshots[.claude]?.available == true)
 
+        // The old fetch still holds the slot, so the reinstall does not start a second one beside it.
+        engine.refreshAll(reason: .manual)
+        #expect(stub.fetches == 1)
+
         await gate.open()
         try? await Task.sleep(for: .milliseconds(200))
         #expect(engine.snapshots[.claude]?.observation == nil, "the old install's result must not come back")
         #expect(engine.snapshots[.claude]?.lastError == nil)
+        #expect(!engine.refreshing.contains(.claude))
     }
 
     @Test func scheduledTickRechecksInstallationDuringBackoff() async {

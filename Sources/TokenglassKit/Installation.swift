@@ -28,8 +28,13 @@ public struct DesktopApps: Sendable {
 /// PATH, so only the usual install places are searched.
 enum CommandLineTool {
     static func find(_ name: String, home: URL) -> URL? {
+        findAll(name, home: home).first
+    }
+
+    /// Every match in search order, for names more than one product installs.
+    static func findAll(_ name: String, home: URL) -> [URL] {
         CodexLocator.searchDirectories(home: home)
             .map { $0.appendingPathComponent(name) }
-            .first { FileManager.default.isExecutableFile(atPath: $0.path) }
+            .filter { FileManager.default.isExecutableFile(atPath: $0.path) }
     }
 }

@@ -151,10 +151,11 @@ public final class UsageEngine {
             snapshots[id]?.available = true
             nextDue[id] = nil
         } else {
-            // Forget everything about the old install; a fetch still running is dropped by `apply`.
+            // Forget everything about the old install. A fetch still running keeps its slot in
+            // `refreshing` until it ends, so a reinstall cannot start a second one beside it;
+            // `apply` then drops its result.
             generation[id, default: 0] += 1
             snapshots[id] = ProviderSnapshot(provider: id, available: false, desktopApp: desktopApp)
-            refreshing.remove(id)
             failures[id] = nil
             nextDue[id] = nil
         }
@@ -176,9 +177,9 @@ public final class UsageEngine {
     }
 
     func apply(_ result: Result<UsageReading, ProviderError>, to id: ProviderID, generation started: Int? = nil) {
+        refreshing.remove(id)
         if let started, started != generation[id, default: 0] { return }
         guard snapshots[id]?.available == true else { return }
-        refreshing.remove(id)
         let now = clock()
         switch result {
         case .success(let observation):
