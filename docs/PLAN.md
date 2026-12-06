@@ -190,3 +190,20 @@ command providers, 95% critical state, per-window thresholds, local-log cost est
   (`credential_expires_at`) until 60 minutes after, so it cannot race Claude Code's own renewal.
 - Shared process runner: children run in their own process group, are ended with SIGTERM then
   SIGKILL after 2 s, and output is capped at 1 MiB without waiting on a pipe a descendant holds.
+
+## Next: app icon and provider order (owner decisions, 2026-12-06)
+
+- App icon (owner decision): the "big flat coins" Token Hourglass. A glass hourglass with
+  brushed-gold caps on a midnight-blue tile; its sand is flat coins carrying the Claude, Gemini
+  and OpenAI marks (Claude terracotta, Gemini blue, OpenAI black), a Claude coin falling through
+  the neck. Source: `design/AppIcon.svg`. Build the `AppIcon` set (16 to 1024 px, 1x and 2x)
+  from it, tuning the 16 and 32 px sizes for a clear hourglass silhouette, and replace the
+  code-drawn `HourglassIcons.appIconImage`. The vendors' brand guidelines generally do not allow
+  their marks in another product's icon; if one objects, ship the same design with plain coins.
+  The name stays Tokenglass.
+- Provider order (owner decision): user-configurable. Settings > Providers becomes one list that
+  can be dragged to reorder, keeping each provider's show/hide toggle. The cards follow that
+  order. Default: Claude, Codex, Antigravity, Cursor. Stored as provider IDs in UserDefaults;
+  an unknown ID is ignored and a provider missing from the list (a new one) is added at the end
+  in default order. The order changes only where cards appear; the menu bar still follows the
+  provider closest to its limit, and notifications are unchanged.
