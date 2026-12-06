@@ -74,6 +74,11 @@ public enum StatusEvaluator {
         }
     }
 
+    /// Live windows that decide the provider's status, headline, menu bar and notifications.
+    public static func statusWindows(_ observation: UsageReading, now: Date) -> [UsageWindow] {
+        liveWindows(observation, now: now).filter(\.affectsProviderStatus)
+    }
+
     public static func status(of snapshot: ProviderSnapshot, now: Date, policy: StatusPolicy) -> ProviderStatus {
         guard let observation = snapshot.observation else {
             switch snapshot.lastError {
@@ -90,8 +95,8 @@ public enum StatusEvaluator {
         if snapshot.lastError == .keychainNeedsAccess { return .needsAccess }
         if case .unsupported(let detail) = snapshot.lastError { return .unsupported(detail) }
 
-        let windows = liveWindows(observation, now: now)
-        let isOut = (observation.blocked && windows.count == observation.windows.count)
+        let windows = statusWindows(observation, now: now)
+        let isOut = (observation.blocked && windows.count == observation.windows.filter(\.affectsProviderStatus).count)
             || windows.contains { $0.limitReached }
         if isOut { return .out }
 
@@ -130,7 +135,7 @@ public struct OverallStatus: Sendable, Equatable {
         for snapshot in snapshots where snapshot.available {
             let status = StatusEvaluator.status(of: snapshot, now: now, policy: policy)
             let remaining = snapshot.observation
-                .map { StatusEvaluator.liveWindows($0, now: now).compactMap(\.remaining).min() ?? 1 } ?? 1
+                .map { StatusEvaluator.statusWindows($0, now: now).compactMap(\.remaining).min() ?? 1 } ?? 1
             if snapshot.observation != nil { lowest = min(lowest ?? 1, remaining) }
             if let current = best {
                 if status.severity > current.status.severity
@@ -144,7 +149,7 @@ public struct OverallStatus: Sendable, Equatable {
         guard let best else { return OverallStatus(status: .noData, focus: nil, lowestRemaining: nil, resetsAt: nil) }
         var resetsAt: Date?
         if best.status == .out, let observation = best.snapshot.observation {
-            let windows = StatusEvaluator.liveWindows(observation, now: now)
+            let windows = StatusEvaluator.statusWindows(observation, now: now)
             let blocking = windows.filter { $0.limitReached || ($0.remaining ?? 1) <= 0 }
             resetsAt = (blocking.isEmpty ? windows : blocking).compactMap(\.resetsAt).min()
         }

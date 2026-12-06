@@ -2,8 +2,8 @@ import Foundation
 import Testing
 @testable import TokenglassKit
 
-func fixture(_ name: String) throws -> Data {
-    let url = try #require(Bundle.module.url(forResource: name, withExtension: "json", subdirectory: "Fixtures"))
+func fixture(_ name: String, extension ext: String = "json") throws -> Data {
+    let url = try #require(Bundle.module.url(forResource: name, withExtension: ext, subdirectory: "Fixtures"))
     return try Data(contentsOf: url)
 }
 

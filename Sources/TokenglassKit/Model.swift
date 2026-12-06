@@ -69,6 +69,9 @@ public struct UsageWindow: Sendable, Equatable, Identifiable {
     public var detail: [String]
     /// Replaces the reset time, e.g. "not used yet".
     public var note: String?
+    /// False for a limit on one model or surface: it is shown, but the provider's headline,
+    /// colour, menu bar and notifications follow only the limits that cover everything.
+    public var affectsProviderStatus: Bool
 
     public enum Display: Sendable, Equatable {
         /// Its own bar on the card.
@@ -80,7 +83,7 @@ public struct UsageWindow: Sendable, Equatable, Identifiable {
     }
 
     public init(id: String, label: String, remaining: Double?, resetsAt: Date?, limitReached: Bool = false,
-                display: Display = .bar, detail: [String] = [], note: String? = nil) {
+                display: Display = .bar, detail: [String] = [], note: String? = nil, affectsProviderStatus: Bool = true) {
         self.id = id
         self.label = label
         self.remaining = remaining.map { min(max($0, 0), 1) }
@@ -89,13 +92,14 @@ public struct UsageWindow: Sendable, Equatable, Identifiable {
         self.display = display
         self.detail = detail
         self.note = note
+        self.affectsProviderStatus = affectsProviderStatus
     }
 
     /// Builds a window from a "percent used" value that may exceed 100.
     public static func fromUsedPercent(id: String, label: String, usedPercent: Double?, resetsAt: Date?, limitReached: Bool = false,
-                                       display: Display = .bar, detail: [String] = []) -> UsageWindow {
+                                       display: Display = .bar, detail: [String] = [], affectsProviderStatus: Bool = true) -> UsageWindow {
         UsageWindow(id: id, label: label, remaining: usedPercent.map { 1 - $0 / 100 }, resetsAt: resetsAt,
-                    limitReached: limitReached, display: display, detail: detail)
+                    limitReached: limitReached, display: display, detail: detail, affectsProviderStatus: affectsProviderStatus)
     }
 }
 
@@ -120,7 +124,7 @@ public struct UsageReading: Sendable, Equatable {
 
     /// The window with the least left; this drives the card's main bar.
     public var mostConstrained: UsageWindow? {
-        windows.filter { $0.remaining != nil }.min { ($0.remaining ?? 1) < ($1.remaining ?? 1) }
+        windows.filter { $0.remaining != nil && $0.affectsProviderStatus }.min { ($0.remaining ?? 1) < ($1.remaining ?? 1) }
     }
 }
 

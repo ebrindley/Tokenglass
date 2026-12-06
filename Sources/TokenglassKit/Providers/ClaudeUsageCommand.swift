@@ -4,13 +4,16 @@ import Foundation
 ///
 /// `/usage` is a local command: no model request, no cost. In `-p` mode an unknown slash command
 /// is sent to the model instead, so a Claude Code version that no longer answers `/usage` locally
-/// would turn every refresh into a paid request. Only a result that proves a local run is
-/// accepted; anything else stops the command for that Claude Code version.
+/// would turn every refresh into a paid request. Only a run that proves it stayed local is
+/// accepted; evidence of a model request stops the command for that Claude Code version.
+///
+/// The output is stream-json so that the run carries `usage_report`, the structured form of the
+/// /usage answer documented for the Agent SDK. The text answer is still read when it is missing.
 enum ClaudeUsageCommand {
     typealias Run = @Sendable (_ executable: URL, _ arguments: [String], _ environment: [String: String],
                                _ directory: URL, _ timeout: TimeInterval) async -> ProcessRunner.Result?
 
-    static let arguments = ["-p", "/usage", "--safe-mode", "--no-session-persistence", "--output-format", "json"]
+    static let arguments = ["-p", "/usage", "--safe-mode", "--no-session-persistence", "--output-format", "stream-json", "--verbose"]
 
     static let processRun: Run = { executable, arguments, environment, directory, timeout in
         await ProcessRunner.runAsync(executable: executable, arguments: arguments, environment: environment,
@@ -51,31 +54,69 @@ enum ClaudeUsageCommand {
     }
 
     enum Outcome: Equatable {
-        case usage(text: String, expiresAt: Date?)
+        case usage(report: Report, text: String, expiresAt: Date?)
         /// Claude Code reports no subscription sign-in.
         case signedOut
         /// The prompt reached the model.
         case modelRequest
-        /// Nothing proves a local run and nothing proves a model run: a timeout, empty or non-JSON
-        /// output, or a result that lacks `local_command` or an explicit zero counter.
+        /// Nothing proves a local run and nothing proves a model run: a timeout, a cut-off or
+        /// unparseable stream, or a result that lacks `local_command` or an explicit zero counter.
         case unreadable
     }
 
+    /// The structured `usage_report` of a verified run.
+    enum Report: Equatable {
+        /// This Claude Code does not send one; read the text instead.
+        case absent
+        /// The report object, as JSON.
+        case present(Data)
+        /// Sent, but not an object.
+        case malformed
+    }
+
     private static let tokenFields = ["input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"]
+    /// The model Claude Code names on a message it wrote itself.
+    private static let localModel = "<synthetic>"
 
-    static func interpret(_ output: Data) -> Outcome {
-        guard let root = try? JSONSerialization.jsonObject(with: output) as? [String: Any] else { return .unreadable }
-        let text = root["result"] as? String ?? ""
-        let noModelRun = hasExplicitZeroCounters(root)
+    /// `complete` is false when the process failed, timed out or its output was cut off: such a
+    /// run can still prove a model request, but never a good reading.
+    static func interpret(_ output: Data, complete: Bool) -> Outcome {
+        var events: [[String: Any]] = []
+        var malformed = false
+        for line in output.split(separator: UInt8(ascii: "\n")) where !line.allSatisfy({ $0 == 32 || $0 == 13 || $0 == 9 }) {
+            if let event = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any] { events.append(event) } else { malformed = true }
+        }
+        // Evidence of a model request wins over anything else in the stream.
+        if events.contains(where: madeModelRequest) { return .modelRequest }
 
-        if noModelRun, root["type"] as? String == "result", root["local_command"] as? String == "usage" {
-            return .usage(text: text, expiresAt: (root["credential_expires_at"] as? String).flatMap(parseDate))
+        let results = events.filter { $0["type"] as? String == "result" }
+        guard !malformed, results.count == 1, let result = results.first else { return .unreadable }
+        let text = result["result"] as? String ?? ""
+        guard hasExplicitZeroCounters(result) else { return .unreadable }
+
+        if complete, result["subtype"] as? String == "success", result["local_command"] as? String == "usage" {
+            let reports = events.filter { $0["usage_report"] != nil }
+            guard reports.count <= 1 else { return .unreadable }
+            var report = Report.absent
+            if let carrier = reports.first {
+                // The message carrying the report must itself be the local command's answer.
+                guard carrier["type"] as? String == "assistant",
+                      (carrier["local_command_run"] as? [String: Any])?["command"] as? String == "usage",
+                      let message = carrier["message"] as? [String: Any], message["model"] as? String == localModel,
+                      let usage = message["usage"] as? [String: Any], tokenFields.allSatisfy({ isZero(usage[$0]) })
+                else { return .unreadable }
+                if let object = carrier["usage_report"] as? [String: Any],
+                   let data = try? JSONSerialization.data(withJSONObject: object) {
+                    report = .present(data)
+                } else {
+                    report = .malformed
+                }
+            }
+            return .usage(report: report, text: text, expiresAt: (result["credential_expires_at"] as? String).flatMap(parseDate))
         }
         // A sign-in complaint that made no model request is not a changed command.
-        if noModelRun, ClaudeDecoder.signedOutText(text.components(separatedBy: .newlines)) { return .signedOut }
-        // Lock the version out at once only on evidence that the model ran; an error that never
-        // reached the model (offline, a crash) is counted as ambiguous instead.
-        return madeModelRequest(root) ? .modelRequest : .unreadable
+        if ClaudeDecoder.signedOutText(text.components(separatedBy: .newlines)) { return .signedOut }
+        return .unreadable
     }
 
     /// A missing counter is not a zero: every counter must be present and zero.
@@ -84,10 +125,19 @@ enum ClaudeUsageCommand {
         return tokenFields.allSatisfy { isZero(usage[$0]) }
     }
 
-    private static func madeModelRequest(_ root: [String: Any]) -> Bool {
+    /// Positive counters, time spent calling the API, or a message a real model wrote. A message
+    /// that names no model proves nothing either way.
+    private static func madeModelRequest(_ event: [String: Any]) -> Bool {
         let positive = { (value: Any?) in (number(value)?.doubleValue ?? 0) > 0 }
-        let usage = root["usage"] as? [String: Any] ?? [:]
-        return positive(root["num_turns"]) || positive(root["total_cost_usd"]) || tokenFields.contains { positive(usage[$0]) }
+        let usage = event["usage"] as? [String: Any] ?? [:]
+        if positive(event["num_turns"]) || positive(event["total_cost_usd"]) || positive(event["duration_api_ms"])
+            || tokenFields.contains(where: { positive(usage[$0]) }) { return true }
+        if let message = event["message"] as? [String: Any] {
+            if let model = message["model"] as? String, model != localModel { return true }
+            let messageUsage = message["usage"] as? [String: Any] ?? [:]
+            if tokenFields.contains(where: { positive(messageUsage[$0]) }) { return true }
+        }
+        return false
     }
 
     private static func number(_ value: Any?) -> NSNumber? {
