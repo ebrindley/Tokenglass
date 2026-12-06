@@ -9,6 +9,8 @@ public enum ProviderStatus: Sendable, Equatable {
     case needsAccess
     case stale
     case error(String)
+    /// The provider's tool changed in a way Tokenglass has stopped working with; needs an update.
+    case unsupported(String)
     case noData
 
     /// Higher is worse; the worst provider drives the menu bar icon.
@@ -16,7 +18,7 @@ public enum ProviderStatus: Sendable, Equatable {
         switch self {
         case .out: 6
         case .low: 5
-        case .signedOut, .needsAccess: 4
+        case .signedOut, .needsAccess, .unsupported: 4
         case .error: 3
         case .stale: 2
         case .noData: 1
@@ -78,6 +80,7 @@ public enum StatusEvaluator {
             case .signedOut(let command, let expired): return .signedOut(command: command, expired: expired)
             case .keychainNeedsAccess: return .needsAccess
             case .failed(let detail): return .error(detail)
+            case .unsupported(let detail): return .unsupported(detail)
             case .rateLimited, .notInstalled, nil: return .noData
             }
         }
@@ -85,6 +88,7 @@ public enum StatusEvaluator {
         // A current sign-in problem outranks an old reading, even one that says "out".
         if case .signedOut(let command, let expired) = snapshot.lastError { return .signedOut(command: command, expired: expired) }
         if snapshot.lastError == .keychainNeedsAccess { return .needsAccess }
+        if case .unsupported(let detail) = snapshot.lastError { return .unsupported(detail) }
 
         let windows = liveWindows(observation, now: now)
         let isOut = (observation.blocked && windows.count == observation.windows.count)

@@ -51,6 +51,18 @@ import Testing
         #expect(StatusEvaluator.status(of: other, now: now, policy: policy) == .out, "other errors still leave the reading in charge")
     }
 
+    @Test func unsupportedToolOutranksAnOldReadingAndRanksWithSignIn() {
+        let changed = "Claude Code's /usage changed; update Tokenglass"
+        let out = snapshot(remaining: [0.0], blocked: true, reached: true, error: .unsupported(changed))
+        #expect(StatusEvaluator.status(of: out, now: now, policy: policy) == .unsupported(changed))
+        let low = snapshot(remaining: [0.1], error: .unsupported(changed))
+        #expect(StatusEvaluator.status(of: low, now: now, policy: policy) == .unsupported(changed))
+        let none = ProviderSnapshot(provider: .claude, available: true, lastError: .unsupported(changed))
+        #expect(StatusEvaluator.status(of: none, now: now, policy: policy) == .unsupported(changed))
+        #expect(ProviderStatus.unsupported(changed).severity == ProviderStatus.signedOut(command: "x", expired: false).severity)
+        #expect(ProviderError.unsupported(changed).message == changed)
+    }
+
     @Test func signInMessageHasOneShapeForEveryProvider() {
         for id in ProviderID.allCases {
             #expect(ProviderError.signedOut(for: id).message == "Not signed in. Run \(id.signInCommand) in Terminal")

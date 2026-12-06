@@ -24,7 +24,9 @@ Applies to commits, pull requests, issues, release notes, documentation and code
 - Never print, log, commit or paste a token, API key, Keychain value or response body
   that could contain one. Probe output shows lengths and structure only.
 - A token goes only to its own provider's host. Tokenglass never refreshes or writes a
-  provider's credentials.
+  provider's credentials, and never reads Claude's sign-in: Claude usage comes from
+  `claude -p /usage`, which Claude Code answers itself. Never run `claude -p` with another
+  prompt or an unknown slash command; that becomes a paid model request.
 - Test fixtures are redacted copies of real responses: replace emails, account and user
   IDs with placeholders before committing.
 - Run `gitleaks git --redact .` before pushing.

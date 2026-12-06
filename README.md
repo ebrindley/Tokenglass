@@ -10,12 +10,19 @@ Tokenglass only reads. It installs nothing into the tools it watches.
 
 | Card | Usage | Plan |
 |---|---|---|
-| Claude | `api.anthropic.com/api/oauth/usage` with Claude Code's existing sign-in (Keychain, read-only, never refreshed) | `~/.claude.json` |
+| Claude | `claude -p /usage` (Claude Code's own command, run with `--safe-mode`; Tokenglass never reads Claude's sign-in) | `~/.claude.json` |
 | Codex | `codex app-server` (`account/read`, `account/rateLimits/read`) | same call |
 | Antigravity | `agy usage --json` (the agy CLI's own sign-in) | user status Antigravity caches in its settings database |
 | Cursor | Cursor's dashboard service, signed in with the Cursor CLI's Keychain items | same service |
 
-Claude's usage endpoint and Cursor's calls are not public APIs and may change.
+Claude Code's `/usage` text and Cursor's calls are not stable interfaces and may change.
+Tokenglass reads the `/usage` text strictly: a line it does not understand fails the reading.
+`/usage` is a local command that costs nothing. If a run ever shows signs of reaching the model,
+Tokenglass stops running it until Claude Code or Tokenglass is updated, and the card says
+"Claude Code's /usage changed; update Tokenglass". If three runs in a row show neither a local
+answer nor a model request (a timeout, unreadable output, missing counters), it pauses for a day,
+since Claude Code may only have been offline. Around the time Claude Code renews its own sign-in
+(10 minutes before it expires until an hour after) Tokenglass does not run it and keeps the last reading.
 
 A provider is shown when the command-line tool Tokenglass reads through is installed:
 `claude`; `codex` (or the Codex desktop app, which bundles one); `agy`; `cursor-agent` (or an
@@ -45,9 +52,9 @@ swift test            # TokenglassKit unit tests
 swift run tgprobe codex   # print one provider's reading (claude, codex, antigravity, cursor)
 ```
 
-Claude's and Cursor's sign-ins are read with `/usr/bin/security`, the tool their CLIs use to
-store them, so no Keychain prompt appears. If that read fails, the card offers "Allow access", which is the
-only path that can show a macOS prompt.
+Cursor's sign-in is read with `/usr/bin/security`, the tool its CLI uses to store it, so no Keychain
+prompt appears. If that read fails, the card offers "Allow access", which is the only path that can
+show a macOS prompt. Claude needs no Keychain access.
 
 ## Release
 

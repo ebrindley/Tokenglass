@@ -133,6 +133,8 @@ public enum ProviderError: Error, Sendable, Equatable {
     case keychainNeedsAccess
     case rateLimited(retryAfter: TimeInterval?)
     case failed(String)
+    /// The tool's interface changed in a way Tokenglass will not work around; the message says what to update.
+    case unsupported(String)
 
     public static func signedOut(for provider: ProviderID, expired: Bool = false) -> ProviderError {
         .signedOut(command: provider.signInCommand, expired: expired)
@@ -144,7 +146,7 @@ public enum ProviderError: Error, Sendable, Equatable {
         case .signedOut(let command, let expired): "\(expired ? "Session expired" : "Not signed in"). Run \(command) in Terminal"
         case .keychainNeedsAccess: "Allow Keychain access"
         case .rateLimited: "Rate limited, retrying later"
-        case .failed(let detail): detail
+        case .failed(let detail), .unsupported(let detail): detail
         }
     }
 }

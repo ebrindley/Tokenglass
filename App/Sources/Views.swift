@@ -217,7 +217,7 @@ struct ProviderCard: View {
     func fixText(_ status: ProviderStatus) -> String? {
         switch status {
         case .needsAccess: ProviderError.keychainNeedsAccess.message
-        case .error(let message): message
+        case .error(let message), .unsupported(let message): message
         case .stale:
             snapshot.lastError.map { $0.message } ?? "Reading is old"
         default: nil

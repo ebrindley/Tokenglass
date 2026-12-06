@@ -31,7 +31,7 @@ everything configurable with sensible defaults; easy to add providers.
 ## Sources
 | Card title | Usage source | Plan name (subtitle), verified on this Mac 2026-12-05 |
 |---|---|---|
-| Claude | `GET api.anthropic.com/api/oauth/usage` with Claude Code's OAuth access token from Keychain item `Claude Code-credentials`; read-only, never refreshed. | `~/.claude.json` -> `oauthAccount.planDisplayName` ("Ultra" -> "Claude Ultra"); `organizationRateLimitTier` ("default_claude_max_20x") as detail. No Keychain, no network. Path follows CLAUDE_CONFIG_DIR. |
+| Claude | `claude -p /usage --safe-mode --no-session-persistence --output-format json` (Claude Code's own local command; no Keychain, no network from Tokenglass). | `~/.claude.json` -> `oauthAccount.planDisplayName` ("Ultra" -> "Claude Ultra"); `organizationRateLimitTier` ("default_claude_max_20x") as detail. |
 | Codex | `codex app-server` over stdio: `account/read`, `account/rateLimits/read`. Codex owns token renewal. | Same `account/read` call: `account.planType` ("pro" -> "ChatGPT Pro"). |
 | Antigravity | Antigravity's local language server (`RetrieveUserQuotaSummary`) while the app or agy CLI runs. Local only: no Google endpoints, no Google login. | Live: local `GetUserStatus` -> userTier name. Offline: the app's cached user status in `~/Library/Application Support/Antigravity IDE/User/globalStorage/state.vscdb`, key `antigravityUnifiedStateSync.userStatus` (base64 protobuf; userTier id "g1-pro-tier", name "Google AI Pro"). Read-only SQLite, skip token fields. |
 | Cursor | Cursor API key -> `auth/exchange_user_api_key` -> `GetCurrentPeriodUsage`, `GetPlanInfo`, `GetHardLimit` on `api2.cursor.sh`. Isolated in one file. | `GetPlanInfo.planName`; offline fallback: Cursor's `state.vscdb` key `cursorAuth/stripeMembershipType` ("pro" -> "Cursor Pro"). |
@@ -48,10 +48,9 @@ Codex pool: covers Codex and ChatGPT Work today; if the reported December merge 
 card already reflects it because the numbers come from the same pool.
 
 ## Provider details
-- Claude: headers `anthropic-beta: oauth-2025-04-20` and a claude-code User-Agent; decoder for
-  `utilization` 0-100 and ISO `resets_at`, optional per-model and `extra_usage` windows. Check
-  `expiresAt` first. On 401 or expired token keep the last reading (stale) with "Open Claude Code
-  to renew access". Service name can be suffixed when CLAUDE_CONFIG_DIR is set.
+- Claude: `claude -p /usage` text (see "Claude through `/usage`" below): lines
+  `<label>: <N>% used · resets <when>`, labels "Current week (all models)" -> "Weekly, all models",
+  "Current session" -> "5-hour". A sign-in problem shows "Run claude auth login".
 - Codex: `codex app-server --listen stdio://`, newline JSON, initialize -> initialized, then
   `account/read {refreshToken:false}` and `account/rateLimits/read`; prefer `rateLimitsByLimitId`;
   `usedPercent` may exceed 100 (clamp for display); `resetsAt` epoch seconds. Process kept alive,
@@ -102,7 +101,7 @@ errors; honour 429/Retry-After. Stale after 3 missed intervals.
   ```
   Logo + product name as title, plan name under it (blank if unknown), then the main bar (remaining % and reset
   countdown), expandable extra windows, observed time, and a one-line fix when something is wrong
-  ("Open Claude Code to renew access", "Allow access", "Add Cursor API key"). Footer: Settings,
+  ("Run claude auth login", "Allow access", "Add Cursor API key"). Footer: Settings,
   Quit. Remaining % by default; toggle for used %.
 - Refresh on popover open via window-key notification (not onAppear).
 - Settings: General (launch at login via SMAppService with real status and "Approve in Login
@@ -139,8 +138,8 @@ command providers, 95% critical state, per-window thresholds, local-log cost est
 
 ## Changes made while building (2026-12-05)
 
-- Claude and Cursor sign-ins are read through `/usr/bin/security`, the tool their CLIs store them
-  with, so no Keychain prompt appears. "Allow access" remains only as a fallback.
+- The Cursor sign-in is read through `/usr/bin/security`, the tool its CLI stores it with, so no
+  Keychain prompt appears. "Allow access" remains only as a fallback.
 - Antigravity usage comes from `agy usage --json` (run with `--log-file /dev/null`), which works
   without the Antigravity app open. The plan still comes from Antigravity's cached user status.
 - Cursor needs no API key setup: the Cursor CLI's stored API key is exchanged for a short-lived
@@ -153,3 +152,21 @@ command providers, 95% critical state, per-window thresholds, local-log cost est
   launch and about daily, and installs automatically unless that setting is off. A release is
   installed only after its SHA-256, contents, bundle ID, version and Developer ID signature (team
   8W35935J3G) all check out. Sparkle was tried first and removed; do not reintroduce it.
+
+## Claude through `/usage` (2026-12-06)
+
+- Decision: Claude usage comes from Claude Code's own `/usage` command, run headless with
+  `--safe-mode --no-session-persistence`. Tokenglass no longer reads Claude's Keychain item or calls
+  `api.anthropic.com/api/oauth/usage`, and Claude never needs "Allow access".
+- There is no fallback to the old path, by design: a second path that reads the token is the thing
+  this change removes.
+- `/usage` is a local command (no turns, no cost). In `-p` mode an unknown slash command goes to the
+  model, so a run is accepted only when it proves it was local (`local_command` "usage", zero turns,
+  cost and tokens). Anything else stops the command for that Claude Code version and the card says
+  "Claude Code's /usage changed; update Tokenglass".
+- The output is plain text, parsed strictly; the "What's contributing" section is ignored. Reset
+  times are read in the zone `/usage` names and dropped (window kept) when they cannot be placed.
+- Tokenglass does not run Claude Code from 10 minutes before its sign-in expires
+  (`credential_expires_at`) until 60 minutes after, so it cannot race Claude Code's own renewal.
+- Shared process runner: children run in their own process group, are ended with SIGTERM then
+  SIGKILL after 2 s, and output is capped at 1 MiB without waiting on a pipe a descendant holds.
