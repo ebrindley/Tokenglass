@@ -75,8 +75,6 @@ public struct UsageWindow: Sendable, Equatable, Identifiable {
     /// The start of the bar drawn in a lighter shade, as a share of the whole limit: the part of
     /// Claude's weekly limit that Fable used, or all of Fable's own bar.
     public var lighterPart: Double?
-    /// A line under the label, above the bar, as Anthropic's page puts "Up to 50% of your weekly limit".
-    public var subtitle: String?
 
     public enum Display: Sendable, Equatable {
         /// Its own bar on the card.

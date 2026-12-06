@@ -282,9 +282,6 @@ private struct WindowRow: View {
                 Text(window.note ?? percentText)
                     .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
             }
-            if let subtitle = window.subtitle {
-                Text(subtitle).font(.caption2).foregroundStyle(.secondary)
-            }
             GeometryReader { proxy in
                 let used = CGFloat(1 - (window.remaining ?? 1))
                 let lighter = min(CGFloat(window.lighterPart ?? 0), used)

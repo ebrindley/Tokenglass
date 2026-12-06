@@ -38,14 +38,13 @@ private var fable: [String: Any] { ["model": ["display_name": "Fable"], "surface
         }
         #expect(expiresAt != nil)
         let reading = try ClaudeDecoder.observation(reportJSON: data, planName: "Claude Ultra", now: utc("2026-12-06T15:00:00Z"))
-        #expect(reading.windows.map(\.label) == ["Weekly limit", "Fable"])
+        #expect(reading.windows.map(\.label) == ["Weekly limit", "Fable (up to 50% of weekly)"])
         #expect(reading.windows.map(\.id) == ["weekly_all", "weekly_scoped"])
         #expect(reading.windows[1].display == .bar)
         #expect(reading.windows.map(\.affectsProviderStatus) == [true, false])
         // Fable's 12% of its allowance is 6% of the week: the light start of the weekly bar.
         #expect(abs((reading.windows[0].lighterPart ?? 0) - 0.06) < 0.0001)
         #expect(abs((reading.windows[1].lighterPart ?? 0) - 0.12) < 0.0001)
-        #expect(reading.windows[1].subtitle == "Up to 50% of your weekly limit")
         #expect(reading.windows[1].detail.isEmpty)
         #expect(abs((reading.windows[0].remaining ?? 0) - 0.73) < 0.0001)
         #expect(abs((reading.windows[0].resetsAt ?? .distantPast).timeIntervalSince(utc("2026-12-11T17:00:00Z")) - 0.1997) < 0.001)
