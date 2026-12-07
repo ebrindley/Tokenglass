@@ -19,7 +19,7 @@ It never asks for a password or key, and it stores nothing of its own.
 | Claude | the plan name in `~/.claude.json`; runs `claude -p /usage --safe-mode --no-session-persistence --output-format stream-json --verbose` | Claude Code talks to Anthropic itself |
 | Codex | nothing directly; runs `codex app-server` from the CLI, or from the Codex desktop app in an Applications folder | the Codex CLI talks to the service it is configured for |
 | Antigravity | the user status Antigravity caches in its settings database, opened read-only; runs `agy usage --json` | the agy CLI talks to Google itself |
-| Cursor | the Cursor CLI's Keychain items; runs `cursor-agent about` for the plan name | `api2.cursor.sh` only |
+| Cursor | the Cursor CLI's Keychain items; runs `cursor-agent about` for the plan name | `api2.cursor.sh` only, with the client headers the Cursor CLI's `/usage` screen sends |
 
 Tokens are held in memory only. Tokenglass never reads Claude's sign-in and never
 refreshes it: Claude Code owns both, and its refresh tokens are single-use, so a refresh

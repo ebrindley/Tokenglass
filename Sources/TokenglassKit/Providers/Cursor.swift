@@ -3,6 +3,7 @@ import Foundation
 /// Cursor usage from Cursor's dashboard service. Sign-in comes from the Cursor CLI's Keychain
 /// items: its API key is exchanged for a short-lived token (what the CLI itself does), and the
 /// CLI's current token is the fallback when no key is stored. Nothing is written back.
+/// Dashboard calls identify themselves the way the Cursor CLI's `/usage` screen does.
 public struct CursorProvider: UsageProvider {
     public let id = ProviderID.cursor
     let home: URL
@@ -32,6 +33,20 @@ public struct CursorProvider: UsageProvider {
     public func forgetCachedDetails() async { await plans.clear() }
 
     static let base = URL(string: "https://api2.cursor.sh")!
+
+    /// What the Cursor CLI (2026.12.04-3564be9) sends on its `/usage` dashboard calls. The values
+    /// do not follow the CLI's version: the User-Agent is its Connect library's, and the client
+    /// version is the CLI's literal outside VS Code. Ghost mode is the CLI's default; it only ever
+    /// errs toward privacy. The team header is left out because it changes whose usage is read.
+    static let dashboardHeaders = [
+        "User-Agent": "connect-es/1.6.1",
+        "Connect-Timeout-Ms": "10000",
+        "x-cursor-client-type": "cli",
+        "x-cursor-client-version": "extension-unknown",
+        "x-cursor-client-app": "cli",
+        "x-cursor-app-domain": "agent",
+        "x-ghost-mode": "true",
+    ]
 
     public func isAvailable() -> Bool { executable() != nil }
     public func hasDesktopApp() -> Bool { apps.isPresent(id) }
@@ -137,11 +152,14 @@ public struct CursorProvider: UsageProvider {
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("1", forHTTPHeaderField: "Connect-Protocol-Version")
+        for (field, value) in Self.dashboardHeaders { request.setValue(value, forHTTPHeaderField: field) }
+        request.setValue(UUID().uuidString.lowercased(), forHTTPHeaderField: "x-request-id")
         request.httpBody = Data(body.utf8)
-        return try await send(request)
+        // A signed-in token that is turned away is a refusal, not a sign-out: signing in again would not help.
+        return try await send(request, forbidden: .failed("Cursor refused the request"))
     }
 
-    func send(_ request: URLRequest) async throws(ProviderError) -> Data {
+    func send(_ request: URLRequest, forbidden: ProviderError = .signedOut(for: .cursor)) async throws(ProviderError) -> Data {
         let data: Data, response: URLResponse
         do {
             (data, response) = try await session.data(for: request)
@@ -151,7 +169,8 @@ public struct CursorProvider: UsageProvider {
         let http = response as? HTTPURLResponse
         switch http?.statusCode ?? 0 {
         case 200: return data
-        case 401, 403: throw .signedOut(for: .cursor)
+        case 401: throw .signedOut(for: .cursor)
+        case 403: throw forbidden
         case 429: throw .rateLimited(retryAfter: http?.value(forHTTPHeaderField: "Retry-After").flatMap(TimeInterval.init))
         case let status: throw .failed("Cursor returned \(status)")
         }
