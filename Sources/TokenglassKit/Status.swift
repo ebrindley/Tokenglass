@@ -183,6 +183,17 @@ public enum DurationText {
         return "in \(short(until: date, now: now)) (\(clock))"
     }
 
+    /// For a line under a bar, which has no room for a clock: "in 2h 10m" within a week, and the
+    /// date beyond it ("Jan 6"), where a weekday would be ambiguous and the hour matters little.
+    public static func lineReset(_ date: Date, now: Date, timeZone: TimeZone = .current, locale: Locale = .current) -> String {
+        guard seconds(until: date, now: now) > 7 * 86_400 else { return "in \(short(until: date, now: now))" }
+        let formatter = DateFormatter()
+        formatter.timeZone = timeZone
+        formatter.locale = locale
+        formatter.setLocalizedDateFormatFromTemplate("MMMd")
+        return formatter.string(from: date)
+    }
+
     /// Whole seconds until `date`, never negative. A reset time comes from a provider's response,
     /// and `Int(_:)` traps on a non-finite or huge interval, so the value is clamped first.
     static func seconds(until date: Date, now: Date) -> Int {
