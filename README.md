@@ -57,7 +57,9 @@ Download Tokenglass only from its GitHub Releases page.
 
 Tokenglass runs on your Mac and has no account, server, analytics or telemetry. It reads only
 what the Sources table lists, and keeps its settings in its own preferences. It connects to
-`api2.cursor.sh` for Cursor's usage, and to `github.com` to check for updates, downloading them
+`api2.cursor.sh` for Cursor's usage, sending the same client headers as the Cursor CLI's `/usage`
+screen (User-Agent `connect-es/1.6.1`, `x-cursor-client-type: cli`, `x-ghost-mode: true` and the
+rest), and to `github.com` to check for updates, downloading them
 from `release-assets.githubusercontent.com`, where GitHub serves release files. The Claude,
 Codex and agy tools it runs connect wherever they are configured to. See
 [SECURITY.md](SECURITY.md) for how it handles sign-ins.
