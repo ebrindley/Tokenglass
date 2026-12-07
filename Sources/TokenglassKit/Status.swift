@@ -13,7 +13,15 @@ public enum ProviderStatus: Sendable, Equatable {
     case unsupported(String)
     case noData
 
-    /// Higher is worse; the worst provider drives the menu bar icon.
+    /// A current reading: ok, low or out.
+    public var isWorking: Bool {
+        switch self {
+        case .ok, .low, .out: true
+        default: false
+        }
+    }
+
+    /// Higher is worse; among working providers, or else among the rest, the worst drives the menu bar icon.
     public var severity: Int {
         switch self {
         case .out: 6
@@ -141,14 +149,14 @@ public struct OverallStatus: Sendable, Equatable {
             let remaining = snapshot.observation
                 .map { StatusEvaluator.statusWindows($0, now: now).compactMap(\.remaining).min() ?? 1 } ?? 1
             if snapshot.observation != nil { lowest = min(lowest ?? 1, remaining) }
-            if let current = best {
-                if status.severity > current.status.severity
-                    || (status.severity == current.status.severity && remaining < current.remaining) {
-                    best = (snapshot, status, remaining)
-                }
-            } else {
-                best = (snapshot, status, remaining)
-            }
+            // A provider with live numbers outranks any problem, so one failing card does not hide
+            // the others' usage; problems drive the icon only when nothing is working.
+            let outranks = best.map { current in
+                status.isWorking != current.status.isWorking ? status.isWorking
+                    : status.severity > current.status.severity
+                        || (status.severity == current.status.severity && remaining < current.remaining)
+            } ?? true
+            if outranks { best = (snapshot, status, remaining) }
         }
         guard let best else { return OverallStatus(status: .noData, focus: nil, lowestRemaining: nil, resetsAt: nil) }
         var resetsAt: Date?
