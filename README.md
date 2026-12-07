@@ -1,7 +1,7 @@
 # Tokenglass
 
 A macOS menu bar app that shows how much of your AI subscription limits you have used:
-Claude, Codex (ChatGPT plan), Antigravity and Cursor. The menu bar shows the logo of the plan
+Claude, Codex (ChatGPT plan), Antigravity, Cursor and OpenCode Go. The menu bar shows the logo of the plan
 closest to its limit and how much of it is used, turning orange when low and red when out.
 
 <img src="docs/screenshot.png" width="356" alt="The Tokenglass panel under its menu bar item, with usage cards for Claude, Codex, Antigravity and Cursor">
@@ -18,8 +18,14 @@ Requires macOS 15 or later, on Apple silicon or Intel.
 | Codex | `codex app-server` (`account/read`, `account/rateLimits/read`) | same call |
 | Antigravity | `agy usage --json` (the agy CLI's own sign-in) | user status Antigravity caches in its settings database |
 | Cursor | Cursor's dashboard service, signed in with the Cursor CLI's Keychain items | `cursor-agent about`, else the same service |
+| OpenCode | OpenCode Go's usage service, signed in with the OpenCode Console sign-in in `~/.local/share/opencode/opencode.db` (opened read-only; `OPENCODE_DB` and `XDG_DATA_HOME` are honored) | always "OpenCode Go": the service does not say whether the plan is Go, Go Plus or Go Teams |
 
-Claude Code's `/usage` and Cursor's calls are not stable interfaces and may change.
+Claude Code's `/usage`, Cursor's calls and OpenCode's use of its Console sign-in for Go usage are not
+stable interfaces and may change. OpenCode documents its Go usage endpoint for API keys; Tokenglass
+makes the same request OpenCode 2.x makes for its own usage view, with the browser sign-in. Tokenglass
+never runs `opencode` and never renews its sign-in: within 5 minutes of expiry it leaves the sign-in to
+OpenCode and the card shows it as expired. OpenCode 1.x, which kept no workspace with its sign-in, is not
+supported.
 Tokenglass runs `/usage` with `--output-format stream-json`, which carries the structured usage
 report Anthropic documents for the Agent SDK (`SDKUsageReport`): each limit as Anthropic sends it,
 with exact reset times, and usage-credits spend when credits are on. A limit on one model, such as
@@ -37,7 +43,7 @@ counters) pause it for a day, since Claude Code may only have been offline. Arou
 
 A provider is shown when the command-line tool Tokenglass reads through is installed:
 `claude`; `codex` (or the Codex desktop app in an Applications folder, which bundles one); `agy`; `cursor-agent` (or an
-`agent` that is Cursor's). Tokenglass looks in `~/.npm-global/bin`, `/opt/homebrew/bin`,
+`agent` that is Cursor's); `opencode` (also in `~/.opencode/bin`, where its installer puts it). Tokenglass looks in `~/.npm-global/bin`, `/opt/homebrew/bin`,
 `/usr/local/bin`, `~/.local/bin`, `~/.bun/bin`, `~/.volta/bin` and `~/.cargo/bin`. A desktop app
 alone is not enough, except Codex's. With nothing installed the menu links to each tool's
 download page, or to its command-line setup when its desktop app is already here. Tokenglass
@@ -59,7 +65,8 @@ Tokenglass runs on your Mac and has no account, server, analytics or telemetry. 
 what the Sources table lists, and keeps its settings in its own preferences. It connects to
 `api2.cursor.sh` for Cursor's usage, sending the same client headers as the Cursor CLI's `/usage`
 screen (User-Agent `connect-es/1.6.1`, `x-cursor-client-type: cli`, `x-ghost-mode: true` and the
-rest), and to `github.com` to check for updates, downloading them
+rest), to `opencode.ai` for OpenCode Go's usage, sending the same headers as OpenCode's own usage
+request (User-Agent `opencode/latest/<installed version>/cli` and its trace IDs), and to `github.com` to check for updates, downloading them
 from `release-assets.githubusercontent.com`, where GitHub serves release files. The Claude,
 Codex and agy tools it runs connect wherever they are configured to. See
 [SECURITY.md](SECURITY.md) for how it handles sign-ins.
@@ -79,7 +86,7 @@ xcodegen generate
 xcodebuild -project Tokenglass.xcodeproj -scheme Tokenglass -configuration Debug -derivedDataPath build/DerivedData build
 open build/DerivedData/Build/Products/Debug/Tokenglass.app
 swift test            # TokenglassKit unit tests
-swift run tgprobe codex   # print one provider's reading (claude, codex, antigravity, cursor)
+swift run tgprobe codex   # print one provider's reading (claude, codex, antigravity, cursor, opencode)
 ```
 
 Cursor's sign-in is read with `/usr/bin/security`, the tool its CLI uses to store it, so normally no Keychain
@@ -99,7 +106,8 @@ and [SECURITY.md](SECURITY.md). MIT licensed.
 ## Trademarks
 
 Tokenglass is an independent project, not affiliated with or endorsed by Anthropic, OpenAI,
-Google or Anysphere (Cursor). Claude, Codex, ChatGPT, Gemini, Antigravity and Cursor are
+Google, Anysphere (Cursor) or Anomaly (OpenCode). Claude, Codex, ChatGPT, Gemini, Antigravity, Cursor
+and OpenCode are
 trademarks of their owners. Their names and logos, including those on the app icon, appear
 only to identify the providers Tokenglass reads.
 The MIT license covers Tokenglass's own code and artwork, not those logos.

@@ -78,7 +78,7 @@ import Testing
             #expect(ProviderError.signedOut(for: id).message == "Not signed in. Run \(id.signInCommand) in Terminal")
         }
         #expect(ProviderError.signedOut(for: .cursor, expired: true).message == "Session expired. Run cursor-agent login in Terminal")
-        #expect(ProviderID.allCases.map(\.signInCommand) == ["claude auth login", "codex login", "agy", "cursor-agent login"])
+        #expect(ProviderID.allCases.map(\.signInCommand) == ["claude auth login", "codex login", "agy", "cursor-agent login", "opencode auth login"])
     }
 
     @Test func overallPicksWorstThenLeastLeft() {
@@ -102,8 +102,8 @@ import Testing
 
     @Test func savedOrderIsNormalised() {
         #expect(ProviderID.ordered([]) == ProviderID.allCases)
-        #expect(ProviderID.ordered(["cursor", "bogus", "codex", "cursor"]) == [.cursor, .codex, .claude, .antigravity])
-        #expect(ProviderID.ordered(["antigravity"]) == [.antigravity, .claude, .codex, .cursor])
+        #expect(ProviderID.ordered(["cursor", "bogus", "codex", "cursor"]) == [.cursor, .codex, .claude, .antigravity, .openCode])
+        #expect(ProviderID.ordered(["antigravity"]) == [.antigravity, .claude, .codex, .cursor, .openCode])
     }
 
     @Test func durations() {

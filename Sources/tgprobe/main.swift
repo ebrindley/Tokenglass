@@ -3,12 +3,13 @@ import TokenglassKit
 
 // Developer probe: fetch one provider without Keychain prompts and print the reading.
 // "installed" means the command-line tool Tokenglass reads through is found.
-// Usage: swift run tgprobe codex|claude|antigravity|cursor
+// Usage: swift run tgprobe codex|claude|antigravity|cursor|opencode
 let name = CommandLine.arguments.dropFirst().first ?? "codex"
 let provider: any UsageProvider = switch name {
 case "claude": ClaudeProvider()
 case "antigravity", "agy": AntigravityProvider()
 case "cursor": CursorProvider()
+case "opencode": OpenCodeProvider()
 default: CodexProvider()
 }
 print("installed:", provider.isAvailable(), "desktop app:", provider.hasDesktopApp())

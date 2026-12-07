@@ -1,7 +1,7 @@
 import Foundation
 
 public enum ProviderID: String, Codable, CaseIterable, Sendable, Identifiable {
-    case claude, codex, antigravity, cursor
+    case claude, codex, antigravity, cursor, openCode
 
     public var id: String { rawValue }
 
@@ -20,6 +20,7 @@ public enum ProviderID: String, Codable, CaseIterable, Sendable, Identifiable {
         case .codex: "Codex"
         case .antigravity: "Antigravity"
         case .cursor: "Cursor"
+        case .openCode: "OpenCode"
         }
     }
 
@@ -30,6 +31,7 @@ public enum ProviderID: String, Codable, CaseIterable, Sendable, Identifiable {
         case .codex: "codex login"
         case .antigravity: "agy"
         case .cursor: "cursor-agent login"
+        case .openCode: "opencode auth login"
         }
     }
 
@@ -41,6 +43,7 @@ public enum ProviderID: String, Codable, CaseIterable, Sendable, Identifiable {
         case .codex: ["com.openai.codex"]
         case .antigravity: ["com.google.antigravity", "com.google.antigravity-ide"]
         case .cursor: ["com.todesktop.230313mzl4w4u92"]
+        case .openCode: ["ai.opencode.desktop"]
         }
     }
 
@@ -50,6 +53,7 @@ public enum ProviderID: String, Codable, CaseIterable, Sendable, Identifiable {
         case .codex: URL(string: "https://chatgpt.com/codex")!
         case .antigravity: URL(string: "https://antigravity.google/download")!
         case .cursor: URL(string: "https://cursor.com/download")!
+        case .openCode: URL(string: "https://opencode.ai/download")!
         }
     }
 
@@ -59,6 +63,7 @@ public enum ProviderID: String, Codable, CaseIterable, Sendable, Identifiable {
         case .codex: URL(string: "https://learn.chatgpt.com/docs/cli")!
         case .antigravity: URL(string: "https://antigravity.google/docs/cli")!
         case .cursor: URL(string: "https://cursor.com/cli")!
+        case .openCode: URL(string: "https://opencode.ai/docs/")!
         }
     }
 }

@@ -10,15 +10,16 @@ enum Brand {
         case .codex: "logo-openai"
         case .antigravity: "logo-gemini"
         case .cursor: "logo-cursor"
+        case .openCode: "logo-opencode"
         }
     }
 
-    /// Nil means "use the label colour" (OpenAI and Cursor marks are monochrome).
+    /// Nil means "use the label colour" (OpenAI, Cursor and OpenCode marks are monochrome).
     static func tint(_ id: ProviderID) -> NSColor? {
         switch id {
         case .claude: NSColor(srgbRed: 0xD9 / 255, green: 0x77 / 255, blue: 0x57 / 255, alpha: 1)
         case .antigravity: NSColor(srgbRed: 0x44 / 255, green: 0x7E / 255, blue: 0xF2 / 255, alpha: 1)
-        case .codex, .cursor: nil
+        case .codex, .cursor, .openCode: nil
         }
     }
 
