@@ -213,7 +213,7 @@ public final class UsageEngine {
             failures[id] = 0
             nextDue[id] = now.addingTimeInterval(policy.refreshInterval)
         case .failure(let error):
-            log.notice("\(id.rawValue, privacy: .public) failed: \(error.message, privacy: .public)")
+            log.notice("\(id.rawValue, privacy: .public) failed")
             // Keep the last good reading; the status turns stale as it ages.
             snapshots[id]?.lastError = error
             let count = (failures[id] ?? 0) + 1

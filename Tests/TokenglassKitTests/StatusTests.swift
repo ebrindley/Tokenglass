@@ -113,6 +113,12 @@ import Testing
         #expect(DurationText.compact(until: now.addingTimeInterval(30), now: now) == "1m")
     }
 
+    @Test func absurdResetTimesDoNotCrash() {
+        #expect(DurationText.short(until: Date(timeIntervalSince1970: 1e300), now: now) == "36500d")
+        #expect(DurationText.compact(until: Date(timeIntervalSince1970: .infinity), now: now) == "1m")
+        #expect(DurationText.short(until: Date(timeIntervalSince1970: -1e300), now: now) == "0m")
+    }
+
     @Test func backoff() {
         #expect(Backoff.delay(failures: 1, interval: 300, retryAfter: nil) == 300)
         #expect(Backoff.delay(failures: 3, interval: 300, retryAfter: nil) == 1_200)

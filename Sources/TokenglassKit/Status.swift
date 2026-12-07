@@ -175,9 +175,17 @@ public enum DurationText {
         return "in \(short(until: date, now: now)) (\(clock))"
     }
 
+    /// Whole seconds until `date`, never negative. A reset time comes from a provider's response,
+    /// and `Int(_:)` traps on a non-finite or huge interval, so the value is clamped first.
+    static func seconds(until date: Date, now: Date) -> Int {
+        let interval = date.timeIntervalSince(now)
+        guard interval.isFinite, interval > 0 else { return 0 }
+        return Int(min(interval, 100 * 365 * 86_400))
+    }
+
     /// "42m", "3h 12m", "3d 4h".
     public static func short(until date: Date, now: Date) -> String {
-        let seconds = max(0, Int(date.timeIntervalSince(now)))
+        let seconds = seconds(until: date, now: now)
         let days = seconds / 86_400, hours = (seconds % 86_400) / 3_600, minutes = (seconds % 3_600) / 60
         if days > 0 { return hours > 0 ? "\(days)d \(hours)h" : "\(days)d" }
         if hours > 0 { return minutes > 0 ? "\(hours)h \(minutes)m" : "\(hours)h" }
@@ -186,7 +194,7 @@ public enum DurationText {
 
     /// Compact form for the menu bar and Dock badge: "42m", "3h", "3d".
     public static func compact(until date: Date, now: Date) -> String {
-        let seconds = max(0, Int(date.timeIntervalSince(now)))
+        let seconds = seconds(until: date, now: now)
         if seconds >= 86_400 { return "\(seconds / 86_400)d" }
         if seconds >= 3_600 { return "\(seconds / 3_600)h" }
         return "\(max(1, seconds / 60))m"

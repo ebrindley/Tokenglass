@@ -98,8 +98,8 @@ private func insideHome(_ url: URL?, _ home: URL) -> Bool { url?.path.hasPrefix(
     @Test(.enabled(if: !CodexInstallationTests.systemHasCodex))
     func desktopAppProvidesItsBundledCLI() throws {
         let home = try makeHome()
-        let app = home.appendingPathComponent("Codex.app")
-        let bundled = try install("Codex.app/Contents/Resources/codex-cli/bin/codex", in: home)
+        let app = home.appendingPathComponent("Applications/Codex.app")
+        let bundled = try install("Applications/Codex.app/Contents/Resources/codex-cli/bin/codex", in: home)
         let launch = try #require(CodexLocator.executable(home: home, apps: apps(["com.openai.codex": app])))
         #expect(launch.url.path == bundled.path)
         let provider = CodexProvider(home: home, apps: apps(["com.openai.codex": app]))
@@ -110,17 +110,25 @@ private func insideHome(_ url: URL?, _ home: URL) -> Bool { url?.path.hasPrefix(
     @Test(.enabled(if: !CodexInstallationTests.systemHasCodex))
     func appWithoutABundledCLIIsNotInstalled() throws {
         let home = try makeHome()
-        let app = home.appendingPathComponent("Codex.app")
+        let app = home.appendingPathComponent("Applications/Codex.app")
         try FileManager.default.createDirectory(at: app, withIntermediateDirectories: true)
         #expect(CodexLocator.executable(home: home, apps: apps(["com.openai.codex": app])) == nil)
         #expect(CodexProvider(home: home, apps: apps(["com.openai.codex": app])).hasDesktopApp())
     }
 
     @Test(.enabled(if: !CodexInstallationTests.systemHasCodex))
+    func appOutsideApplicationsIsNotRun() throws {
+        let home = try makeHome()
+        let app = home.appendingPathComponent("Downloads/Codex.app")
+        try install("Downloads/Codex.app/Contents/Resources/codex-cli/bin/codex", in: home)
+        #expect(CodexLocator.executable(home: home, apps: apps(["com.openai.codex": app])) == nil)
+    }
+
+    @Test(.enabled(if: !CodexInstallationTests.systemHasCodex))
     func chatGPTAppIsNeverCodex() throws {
         let home = try makeHome()
-        let app = home.appendingPathComponent("ChatGPT.app")
-        try install("ChatGPT.app/Contents/Resources/codex-cli/bin/codex", in: home)
+        let app = home.appendingPathComponent("Applications/ChatGPT.app")
+        try install("Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex", in: home)
         #expect(CodexLocator.executable(home: home, apps: apps(["com.openai.chat": app])) == nil)
     }
 
@@ -128,8 +136,8 @@ private func insideHome(_ url: URL?, _ home: URL) -> Bool { url?.path.hasPrefix(
     func aCLIOnDiskWinsOverTheApp() throws {
         let home = try makeHome()
         let onDisk = try install(".local/bin/codex", in: home)
-        let app = home.appendingPathComponent("Codex.app")
-        try install("Codex.app/Contents/Resources/codex-cli/bin/codex", in: home)
+        let app = home.appendingPathComponent("Applications/Codex.app")
+        try install("Applications/Codex.app/Contents/Resources/codex-cli/bin/codex", in: home)
         let launch = try #require(CodexLocator.executable(home: home, apps: apps(["com.openai.codex": app])))
         #expect(launch.url.path == onDisk.path)
     }
