@@ -25,7 +25,7 @@ struct TokenglassApp: App {
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    let engine = UsageEngine(providers: [ClaudeProvider(), CodexProvider(), AntigravityProvider(), CursorProvider()])
+    let engine = UsageEngine(providers: [ClaudeProvider(), CodexProvider(), AntigravityProvider(), CursorProvider(), OpenCodeProvider()])
     private var statusItem: StatusItemController?
     private var notifier: Notifier?
 

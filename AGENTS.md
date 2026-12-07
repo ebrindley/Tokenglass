@@ -27,6 +27,9 @@ Applies to commits, pull requests, issues, release notes, documentation and code
   provider's credentials, and never reads Claude's sign-in: Claude usage comes from
   `claude -p /usage --output-format stream-json`, which Claude Code answers itself. Never run
   `claude -p` with another prompt or an unknown slash command; that becomes a paid model request.
+- Tokenglass never runs `opencode`: any OpenCode server it starts, `--standalone` included, runs the
+  user's automations and can renew the sign-in. OpenCode Go usage comes from OpenCode's database,
+  opened read-only, and a sign-in within OpenCode's 5-minute renewal window is never sent.
 - Test fixtures are redacted copies of real responses: replace emails, account and user
   IDs with placeholders before committing.
 - Run `gitleaks git --redact .` before pushing.
