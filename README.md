@@ -6,6 +6,8 @@ closest to its limit and how much of it is used, turning orange when low and red
 
 Tokenglass only reads. It installs nothing into the tools it watches.
 
+Requires macOS 15 or later, on Apple silicon or Intel.
+
 ## Sources
 
 | Card | Usage | Plan |
@@ -32,7 +34,7 @@ counters) pause it for a day, since Claude Code may only have been offline. Arou
 (10 minutes before it expires until an hour after) Tokenglass does not run it and keeps the last reading.
 
 A provider is shown when the command-line tool Tokenglass reads through is installed:
-`claude`; `codex` (or the Codex desktop app, which bundles one); `agy`; `cursor-agent` (or an
+`claude`; `codex` (or the Codex desktop app in an Applications folder, which bundles one); `agy`; `cursor-agent` (or an
 `agent` that is Cursor's). Tokenglass looks in `~/.npm-global/bin`, `/opt/homebrew/bin`,
 `/usr/local/bin`, `~/.local/bin`, `~/.bun/bin`, `~/.volta/bin` and `~/.cargo/bin`. A desktop app
 alone is not enough, except Codex's. With nothing installed the menu links to each tool's
@@ -47,9 +49,26 @@ Applications. Releases are signed with a Developer ID and notarized. The app upd
 from GitHub Releases, installing new versions automatically unless you turn that off in
 Settings, Updates.
 
+Download Tokenglass only from its GitHub Releases page.
+
+## Privacy
+
+Tokenglass runs on your Mac and has no account, server, analytics or telemetry. It reads only
+what the Sources table lists, and keeps its settings in its own preferences. It connects to
+`api2.cursor.sh` for Cursor's usage, and to `github.com` to check for updates, downloading them
+from `release-assets.githubusercontent.com`, where GitHub serves release files. The Claude,
+Codex and agy tools it runs connect wherever they are configured to. See
+[SECURITY.md](SECURITY.md) for how it handles sign-ins.
+
+## Uninstall
+
+Quit Tokenglass from its menu, move it from Applications to the Trash, and remove its settings
+with `defaults delete com.ebrindley.Tokenglass`. If it was set to open at login and still
+appears in System Settings, General, Login Items, remove it there.
+
 ## Build
 
-Requires Xcode 27 and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
+Requires Xcode 26 or later and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
 
 ```sh
 xcodegen generate
@@ -59,9 +78,9 @@ swift test            # TokenglassKit unit tests
 swift run tgprobe codex   # print one provider's reading (claude, codex, antigravity, cursor)
 ```
 
-Cursor's sign-in is read with `/usr/bin/security`, the tool its CLI uses to store it, so no Keychain
-prompt appears. If that read fails, the card offers "Allow access", which is the only path that can
-show a macOS prompt. Claude needs no Keychain access.
+Cursor's sign-in is read with `/usr/bin/security`, the tool its CLI uses to store it, so normally no Keychain
+prompt appears. If that read fails, the card offers "Allow access", which asks through a macOS
+prompt. Claude needs no Keychain access.
 
 ## Release
 
@@ -72,3 +91,11 @@ GitHub Actions. See [docs/RELEASING.md](docs/RELEASING.md).
 
 Issues are welcome; pull requests are not accepted. See [CONTRIBUTING.md](CONTRIBUTING.md)
 and [SECURITY.md](SECURITY.md). MIT licensed.
+
+## Trademarks
+
+Tokenglass is an independent project, not affiliated with or endorsed by Anthropic, OpenAI,
+Google or Anysphere (Cursor). Claude, Codex, ChatGPT, Gemini, Antigravity and Cursor are
+trademarks of their owners. Their names and logos, including those on the app icon, appear
+only to identify the providers Tokenglass reads.
+The MIT license covers Tokenglass's own code and artwork, not those logos.

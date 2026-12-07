@@ -19,7 +19,7 @@ settings:
     DEAD_CODE_STRIPPING: YES
   configs:
     Release:
-      # Developer ID signing; scripts/release.sh passes DEVELOPMENT_TEAM.
+      # The release workflow builds with an ad hoc signature, then signs with the Developer ID in a separate job.
       CODE_SIGN_IDENTITY: "Developer ID Application"
       OTHER_CODE_SIGN_FLAGS: "--timestamp"
 targets:
