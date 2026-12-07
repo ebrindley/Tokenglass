@@ -210,8 +210,10 @@ public enum OpenCodeDecoder {
     /// The plan line. The usage answers only for Go, Go Plus and Go Teams, and does not say which.
     public static let planName = "OpenCode Go"
 
+    /// The weekly limit is the bar, as on the other cards; the 5-hour and monthly limits are lines
+    /// under it and still count for status.
     static let windows: [(key: String, id: String, label: String)] = [
-        ("rolling", "rolling", "5-hour"), ("weekly", "weekly", "Weekly"), ("monthly", "monthly", "Monthly"),
+        ("weekly", "weekly", "Weekly limit"), ("rolling", "rolling", "5h limit"), ("monthly", "monthly", "Monthly limit"),
     ]
 
     /// `{"usage":{"rolling":…,"weekly":…,"monthly":…}}`, each `{status, percent, resetsAt}` with
@@ -231,7 +233,8 @@ public enum OpenCodeDecoder {
             // Before the 5-hour window starts, its reset is only "five hours from now".
             let shownReset = window.key == "rolling" && used <= 0 ? nil : reset
             return .fromUsedPercent(id: window.id, label: window.label, usedPercent: full ? max(used, 100) : used,
-                                    resetsAt: shownReset, detail: full ? [CursorDecoder.includedUsedUp] : [])
+                                    resetsAt: shownReset, display: window.key == "weekly" ? .bar : .companion(of: "weekly"),
+                                    detail: full ? [CursorDecoder.includedUsedUp] : [])
         }
         return UsageReading(provider: .openCode, planName: planName, observedAt: now, windows: result)
     }

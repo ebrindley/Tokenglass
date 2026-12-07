@@ -464,7 +464,7 @@ private struct CompanionLine: View {
         let sameReset = window.resetsAt.flatMap { own in parentReset.map { abs(own.timeIntervalSince($0)) < 60 } } ?? false
         let head = window.limitReached ? UsedText.reached(window.label)
             : [window.label, window.remaining.map { "\(UsedText.percent($0)) used" }].compactMap { $0 }.joined(separator: " ")
-        let reset = sameReset ? nil : window.resetsAt.map { "resets \(DurationText.reset($0, now: now))" }
+        let reset = sameReset ? nil : window.resetsAt.map { "resets \(DurationText.lineReset($0, now: now))" }
         HStack(alignment: .firstTextBaseline, spacing: 4) {
             StatusSymbol(status: status)
             Text(([head] + [reset].compactMap { $0 }).joined(separator: " · "))

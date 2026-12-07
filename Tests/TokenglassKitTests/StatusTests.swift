@@ -156,4 +156,14 @@ import Testing
         let later = ISO8601DateFormatter().date(from: "2026-12-11T17:00:00Z")!
         #expect(DurationText.reset(later, now: now, timeZone: zone, locale: locale) == "in 5d 15h (Fri, 12:00\u{202F}PM EST)")
     }
+
+    @Test func aLineUnderABarHasNoClock() {
+        let now = ISO8601DateFormatter().date(from: "2026-12-06T02:00:00Z")!
+        let zone = TimeZone(identifier: "America/New_York")!
+        let locale = Locale(identifier: "en_US")
+        #expect(DurationText.lineReset(now.addingTimeInterval(130 * 60), now: now, timeZone: zone, locale: locale) == "in 2h 10m")
+        #expect(DurationText.lineReset(now.addingTimeInterval(7 * 86_400), now: now, timeZone: zone, locale: locale) == "in 7d")
+        let monthly = ISO8601DateFormatter().date(from: "2027-01-06T04:39:00Z")!
+        #expect(DurationText.lineReset(monthly, now: now, timeZone: zone, locale: locale) == "Jan 5")
+    }
 }

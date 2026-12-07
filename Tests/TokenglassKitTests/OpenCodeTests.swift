@@ -47,14 +47,15 @@ final class OpenCodeStub: URLProtocol, @unchecked Sendable {
         let reading = try OpenCodeDecoder.observation(usageJSON: Self.sample, now: Self.now)
         #expect(reading.provider == .openCode)
         #expect(reading.planName == "OpenCode Go")
-        #expect(reading.windows.map(\.label) == ["5-hour", "Weekly", "Monthly"])
-        #expect(reading.windows.map { $0.remaining.map { ((1 - $0) * 100).rounded() } } == [30, 100, 50])
-        #expect(reading.windows[0].resetsAt == ISO8601DateFormatter().date(from: "2026-11-21T15:00:00Z"))
+        #expect(reading.windows.map(\.label) == ["Weekly limit", "5h limit", "Monthly limit"])
+        #expect(reading.windows.map(\.display) == [.bar, .companion(of: "weekly"), .companion(of: "weekly")])
+        #expect(reading.windows.map { $0.remaining.map { ((1 - $0) * 100).rounded() } } == [100, 30, 50])
+        #expect(reading.windows[1].resetsAt == ISO8601DateFormatter().date(from: "2026-11-21T15:00:00Z"))
         #expect(!reading.blocked)
     }
 
     @Test func aFullAllowanceIsUsedUpNotBlocked() throws {
-        let weekly = try OpenCodeDecoder.observation(usageJSON: Self.sample, now: Self.now).windows[1]
+        let weekly = try OpenCodeDecoder.observation(usageJSON: Self.sample, now: Self.now).windows[0]
         #expect(weekly.remaining == 0)
         #expect(!weekly.limitReached)
         #expect(weekly.detail == [CursorDecoder.includedUsedUp])
@@ -67,8 +68,8 @@ final class OpenCodeStub: URLProtocol, @unchecked Sendable {
             "monthly":{"status":"ok","percent":0,"resetsAt":"2026-12-01T00:00:00Z"}}}
             """.utf8)
         let windows = try OpenCodeDecoder.observation(usageJSON: json, now: Self.now).windows
-        #expect(windows[0].resetsAt == nil)
-        #expect(windows[1].resetsAt != nil && windows[2].resetsAt != nil)
+        #expect(windows[1].resetsAt == nil)
+        #expect(windows[0].resetsAt != nil && windows[2].resetsAt != nil)
     }
 
     @Test func aChangedResponseIsRefused() {
