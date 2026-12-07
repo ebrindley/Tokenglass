@@ -36,29 +36,68 @@ final class CursorStub: URLProtocol, @unchecked Sendable {
         return CursorProvider(home: FileManager.default.temporaryDirectory, session: URLSession(configuration: configuration), apps: .none)
     }()
 
+    /// The headers the Cursor CLI (2026.12.04-3564be9) sends on its `/usage` dashboard calls,
+    /// written out by hand. They are pinned independently of `CursorProvider.dashboardHeaders`
+    /// on purpose: the dictionary is the code under test and must not supply its own expected
+    /// values. A deliberate Cursor identity change updates this list and the dictionary
+    /// together, in one diff; never repair a failure here by copying values back from it.
+    static let expectedDashboardIdentityHeaders: [(String, String)] = [
+        ("User-Agent", "connect-es/1.6.1"),
+        ("Connect-Timeout-Ms", "10000"),
+        ("x-cursor-client-type", "cli"),
+        ("x-cursor-client-version", "extension-unknown"),
+        ("x-cursor-client-app", "cli"),
+        ("x-cursor-app-domain", "agent"),
+        ("x-ghost-mode", "true"),
+    ]
+
     @Test func dashboardCallsIdentifyAsTheCLIUsageScreen() async throws {
         CursorStub.reset(status: 200)
         _ = try await provider.call("aiserver.v1.DashboardService/GetCurrentPeriodUsage", token: "placeholder")
         _ = try await provider.call("aiserver.v1.DashboardService/GetPlanInfo", token: "placeholder")
+        _ = try await provider.call("aiserver.v1.DashboardService/GetAggregatedUsageEvents", token: "placeholder",
+                                    body: #"{"teamId":-1,"startDate":"1794468277000","endDate":"1797060277000"}"#)
         let requests = CursorStub.requests
-        #expect(requests.count == 2)
+        #expect(requests.count == 3)
+        var requestIDs: Set<String> = []
         for request in requests {
-            for (field, value) in CursorProvider.dashboardHeaders {
-                #expect(request.value(forHTTPHeaderField: field) == value)
+            let endpoint = request.url?.lastPathComponent ?? ""
+            for (field, value) in Self.expectedDashboardIdentityHeaders {
+                #expect(request.value(forHTTPHeaderField: field) == value, "\(field) on \(endpoint)")
             }
-            #expect(request.value(forHTTPHeaderField: "x-cursor-team-id") == nil)
-            let id = try #require(request.value(forHTTPHeaderField: "x-request-id"))
-            #expect(UUID(uuidString: id) != nil && id == id.lowercased())
+            #expect(request.value(forHTTPHeaderField: "Connect-Protocol-Version") == "1", "protocol version on \(endpoint)")
+            #expect(request.value(forHTTPHeaderField: "Content-Type") == "application/json", "content type on \(endpoint)")
+            #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer placeholder", "authorization on \(endpoint)")
+            #expect(request.value(forHTTPHeaderField: "x-cursor-team-id") == nil, "team id on \(endpoint)")
+            // The identity set is exact, not just present: a header added to the dictionary
+            // shows up here as an extra name, a removed one as a missing name. Names compare
+            // case-insensitively, the way HTTP interprets field names. Content-Length is
+            // Foundation's, derived from the body, so it is not part of the identity.
+            let sent = Set((request.allHTTPHeaderFields ?? [:]).keys.map { $0.lowercased() })
+                .subtracting(["authorization", "content-type", "connect-protocol-version", "x-request-id", "content-length"])
+            let pinned = Set(Self.expectedDashboardIdentityHeaders.map { $0.0.lowercased() })
+            #expect(sent == pinned, "identity set on \(endpoint): extra \(sent.subtracting(pinned).sorted()), missing \(pinned.subtracting(sent).sorted())")
+            let id = try #require(request.value(forHTTPHeaderField: "x-request-id"), "request id on \(endpoint)")
+            #expect(UUID(uuidString: id) != nil && id == id.lowercased(), "request id format on \(endpoint)")
+            requestIDs.insert(id)
         }
-        #expect(requests[0].value(forHTTPHeaderField: "x-request-id") != requests[1].value(forHTTPHeaderField: "x-request-id"))
+        #expect(requestIDs.count == requests.count)
     }
 
     @Test func keyExchangeKeepsItsOwnIdentity() async throws {
         CursorStub.reset(status: 200)
         _ = try await provider.exchange(apiKey: "placeholder")
         let request = try #require(CursorStub.requests.first)
-        #expect(request.value(forHTTPHeaderField: "User-Agent") == nil)
-        for field in CursorProvider.dashboardHeaders.keys where field != "User-Agent" {
+        // The exchange signs in with only the credential and the format. The identity names
+        // checked here are the pinned literals, not the production dictionary's current keys.
+        #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer placeholder")
+        #expect(request.value(forHTTPHeaderField: "Content-Type") == "application/json")
+        // The exchange carries exactly the credential and the format: any other header,
+        // identity or not, fails here. Content-Length is Foundation's, derived from the body.
+        let exchangeFields = Set((request.allHTTPHeaderFields ?? [:]).keys.map { $0.lowercased() })
+            .subtracting(["content-length"])
+        #expect(exchangeFields == ["authorization", "content-type"], "exchange headers: \(exchangeFields.sorted())")
+        for (field, _) in Self.expectedDashboardIdentityHeaders {
             #expect(request.value(forHTTPHeaderField: field) == nil)
         }
         #expect(request.value(forHTTPHeaderField: "x-request-id") == nil)
