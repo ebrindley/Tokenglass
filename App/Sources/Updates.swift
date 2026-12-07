@@ -74,7 +74,8 @@ final class AppUpdates {
     }
 
     func install() async {
-        guard enabled, let version = available, state != .installing else { return }
+        // A check in progress can still change `available` and `state`.
+        guard enabled, let version = available, state != .installing, state != .checking else { return }
         state = .installing
         do {
             try await SelfUpdate.install(version: version, replacing: Bundle.main.bundleURL, currentVersion: currentVersion)

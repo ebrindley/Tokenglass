@@ -82,13 +82,18 @@ public enum SelfUpdate {
     public static func zipURL(version: String) -> URL? { assetURL(version: version, suffix: ".zip") }
     public static func checksumURL(version: String) -> URL? { assetURL(version: version, suffix: ".zip.sha256") }
 
-    /// The code requirement a downloaded app must satisfy. nil unless the Team ID is
-    /// ten capital letters or digits, so the text cannot carry other syntax.
+    /// The code requirement a downloaded app must satisfy: a Developer ID certificate for the
+    /// team, which only the release workflow can use. Other certificates for the same team, such
+    /// as the Apple Development one Xcode creates on any Mac signed into it, do not qualify.
+    /// nil unless the Team ID is ten capital letters or digits, so the text cannot carry other syntax.
     public static func requirement(teamID: String = ReleaseSource.teamID, bundleID: String = ReleaseSource.bundleID) -> String? {
         guard teamID.count == 10, teamID.allSatisfy({ $0.isASCII && ($0.isUppercase || $0.isNumber) }),
               !bundleID.isEmpty, bundleID.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "." || $0 == "-") })
         else { return nil }
-        return "anchor apple generic and identifier \"\(bundleID)\" and certificate leaf[subject.OU] = \"\(teamID)\""
+        return "anchor apple generic and identifier \"\(bundleID)\""
+            + " and certificate 1[field.1.2.840.113635.100.6.2.6] exists"
+            + " and certificate leaf[field.1.2.840.113635.100.6.1.13] exists"
+            + " and certificate leaf[subject.OU] = \"\(teamID)\""
     }
 
     /// True for a signed release build at `bundle`. Development builds are ad hoc
@@ -307,9 +312,52 @@ public enum SelfUpdate {
 enum ArchiveTool {
     struct Result: Sendable { var status: Int32; var output: String }
 
+    /// Cancelling the calling task stops the tool, so a caller that gives up on ditto does not
+    /// leave it writing.
     static func run(_ tool: String, _ arguments: [String], timeout: TimeInterval) async -> Result {
+        let control = Control()
+        return await withTaskCancellationHandler {
+            await run(control, tool, arguments, timeout: timeout)
+        } onCancel: {
+            control.cancel()
+        }
+    }
+
+    /// Starts and stops the tool under one lock, so a cancellation that arrives before the
+    /// launch is not lost.
+    private final class Control: @unchecked Sendable {
+        let process = Process()
+        private let lock = NSLock()
+        private var cancelled = false
+
+        func start() throws {
+            try lock.withLock {
+                if cancelled { throw CancellationError() }
+                try process.run()
+            }
+        }
+
+        func cancel() {
+            lock.withLock { cancelled = true }
+            stop()
+        }
+
+        /// SIGTERM, then SIGKILL if the tool is still running two seconds later.
+        func stop() {
+            lock.withLock {
+                guard process.isRunning else { return }
+                process.terminate()
+                let pid = process.processIdentifier
+                DispatchQueue.global().asyncAfter(deadline: .now() + 2) { [self] in
+                    if process.isRunning { kill(pid, SIGKILL) }
+                }
+            }
+        }
+    }
+
+    private static func run(_ control: Control, _ tool: String, _ arguments: [String], timeout: TimeInterval) async -> Result {
         await withCheckedContinuation { continuation in
-            let process = Process()
+            let process = control.process
             process.executableURL = URL(fileURLWithPath: tool)
             process.arguments = arguments
             process.environment = ["PATH": "/usr/bin:/bin", "LC_ALL": "C"]
@@ -326,7 +374,7 @@ enum ArchiveTool {
             }
             let timer = DispatchSource.makeTimerSource(queue: .global())
             timer.schedule(deadline: .now() + timeout)
-            timer.setEventHandler { if process.isRunning { process.terminate() } }
+            timer.setEventHandler { control.stop() }
             process.terminationHandler = { finished in
                 timer.cancel()
                 _ = reader.wait(timeout: .now() + 2)
@@ -335,7 +383,7 @@ enum ArchiveTool {
             // A dispatch source must not be released while suspended, so it runs from here on.
             timer.resume()
             do {
-                try process.run()
+                try control.start()
             } catch {
                 timer.cancel()
                 try? pipe.fileHandleForWriting.close()

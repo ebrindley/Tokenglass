@@ -86,6 +86,7 @@ private struct UpdateLine: View {
                 Label("Update available: \(version)", systemImage: "arrow.down.circle")
                 Spacer()
                 Button("Install") { Task { await updates.install() } }
+                    .disabled(updates.state == .checking)
             }
             .font(.callout)
         }

@@ -253,10 +253,20 @@ enum CodexLocator {
     /// A codex on disk wins over the desktop app's bundled one.
     static func executable(home: URL, apps: DesktopApps) -> Launch? {
         if let launch = executable(home: home) { return launch }
-        guard let app = apps.url(bundleID: desktopAppBundleID) else { return nil }
+        guard let app = apps.url(bundleID: desktopAppBundleID),
+              isInApplications(app, home: home) else { return nil }
         let bundled = app.appendingPathComponent("Contents/Resources/codex-cli/bin/codex")
         guard FileManager.default.isExecutableFile(atPath: bundled.path) else { return nil }
         return Launch(url: bundled, arguments: [], environment: environment(home: home))
+    }
+
+    /// LaunchServices also lists apps that were never opened, such as one inside a download or
+    /// a mounted disk image, and Tokenglass runs the bundled CLI without asking. Only an app the
+    /// user installed in an Applications folder is trusted with that.
+    static func isInApplications(_ app: URL, home: URL) -> Bool {
+        let parent = app.resolvingSymlinksInPath().deletingLastPathComponent().path
+        return [URL(fileURLWithPath: "/Applications"), home.appendingPathComponent("Applications")]
+            .contains { $0.resolvingSymlinksInPath().path == parent }
     }
 
     static func executable(home: URL) -> Launch? {

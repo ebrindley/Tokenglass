@@ -38,7 +38,10 @@ import Testing
 @Suite struct SelfUpdateTests {
     @Test func requirementStringIsExact() {
         #expect(SelfUpdate.requirement()
-            == #"anchor apple generic and identifier "com.ebrindley.Tokenglass" and certificate leaf[subject.OU] = "8W35935J3G""#)
+            == #"anchor apple generic and identifier "com.ebrindley.Tokenglass""#
+            + #" and certificate 1[field.1.2.840.113635.100.6.2.6] exists"#
+            + #" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists"#
+            + #" and certificate leaf[subject.OU] = "8W35935J3G""#)
     }
 
     @Test func requirementRejectsAnythingButATeamID() {
@@ -243,6 +246,20 @@ import Testing
         await #expect(throws: SelfUpdate.Failure.badArchive("its contents could not be read")) {
             try await SelfUpdate.preflight(content.appending(path: "f0"), limits: .standard)
         }
+    }
+}
+
+extension ArchiveTests {
+    /// The unpack watcher gives up by cancelling ditto's task; that must stop ditto rather than
+    /// wait for it to finish writing.
+    @Test func cancellingStopsTheTool() async {
+        let started = Date()
+        let run = Task { await ArchiveTool.run("/bin/sleep", ["30"], timeout: 60) }
+        try? await Task.sleep(for: .milliseconds(200))
+        run.cancel()
+        let result = await run.value
+        #expect(result.status != 0)
+        #expect(Date().timeIntervalSince(started) < 10)
     }
 }
 

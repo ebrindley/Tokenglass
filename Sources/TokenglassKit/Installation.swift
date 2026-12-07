@@ -10,9 +10,11 @@ public struct DesktopApps: Sendable {
     }
 
     /// Asks LaunchServices, which finds an app wherever it lives, not only in /Applications.
+    /// A copy in an Applications folder comes first, so a stray one elsewhere cannot hide it.
     public static let system = DesktopApps { bundleID in
         let urls = LSCopyApplicationURLsForBundleIdentifier(bundleID as CFString, nil)?.takeRetainedValue() as? [URL]
-        return urls?.first
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        return urls?.first { CodexLocator.isInApplications($0, home: home) } ?? urls?.first
     }
 
     public static let none = DesktopApps { _ in nil }

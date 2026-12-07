@@ -108,6 +108,7 @@ struct SettingsView: View {
                         Spacer()
                         if updates.available != nil, !autoUpdate {
                             Button("Install") { Task { await updates.install() } }
+                                .disabled(updates.state == .checking)
                         }
                         Button("Check Now") { Task { await updates.check(userInitiated: true) } }
                             .disabled(updates.state == .checking || updates.state == .installing)
