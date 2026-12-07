@@ -44,13 +44,15 @@ final class OpenCodeStub: URLProtocol, @unchecked Sendable {
     // MARK: Decoder
 
     @Test func decodesTheThreeMeters() throws {
-        let reading = try OpenCodeDecoder.observation(usageJSON: Self.sample, now: Self.now)
+        // Two hours before the sample's 5-hour reset, so that window is running.
+        let fiveHourReset = ISO8601DateFormatter().date(from: "2026-11-21T15:00:00Z")!
+        let reading = try OpenCodeDecoder.observation(usageJSON: Self.sample, now: fiveHourReset.addingTimeInterval(-7_200))
         #expect(reading.provider == .openCode)
         #expect(reading.planName == "OpenCode Go")
         #expect(reading.windows.map(\.label) == ["Weekly limit", "5h limit", "Monthly limit"])
         #expect(reading.windows.map(\.display) == [.bar, .companion(of: "weekly"), .companion(of: "weekly")])
         #expect(reading.windows.map { $0.remaining.map { ((1 - $0) * 100).rounded() } } == [100, 30, 50])
-        #expect(reading.windows[1].resetsAt == ISO8601DateFormatter().date(from: "2026-11-21T15:00:00Z"))
+        #expect(reading.windows[1].resetsAt == fiveHourReset)
         #expect(!reading.blocked)
     }
 
@@ -61,15 +63,21 @@ final class OpenCodeStub: URLProtocol, @unchecked Sendable {
         #expect(weekly.detail == [CursorDecoder.includedUsedUp])
     }
 
-    @Test func anUnstartedFiveHourWindowHasNoCountdown() throws {
-        let json = Data("""
-            {"usage":{"rolling":{"status":"ok","percent":0,"resetsAt":"2026-11-21T15:00:00Z"},
-            "weekly":{"status":"ok","percent":0,"resetsAt":"2026-11-23T00:00:00Z"},
-            "monthly":{"status":"ok","percent":0,"resetsAt":"2026-12-01T00:00:00Z"}}}
-            """.utf8)
-        let windows = try OpenCodeDecoder.observation(usageJSON: json, now: Self.now).windows
-        #expect(windows[1].resetsAt == nil)
-        #expect(windows[0].resetsAt != nil && windows[2].resetsAt != nil)
+    @Test func onlyAStartedFiveHourWindowHasACountdown() throws {
+        func windows(fiveHourResetIn seconds: TimeInterval) throws -> [UsageWindow] {
+            let stamp = { ISO8601DateFormatter().string(from: Self.now.addingTimeInterval($0)) }
+            let json = Data("""
+                {"usage":{"rolling":{"status":"ok","percent":0,"resetsAt":"\(stamp(seconds))"},
+                "weekly":{"status":"ok","percent":0,"resetsAt":"\(stamp(5 * 86_400))"},
+                "monthly":{"status":"ok","percent":0,"resetsAt":"\(stamp(20 * 86_400))"}}}
+                """.utf8)
+            return try OpenCodeDecoder.observation(usageJSON: json, now: Self.now).windows
+        }
+        let unstarted = try windows(fiveHourResetIn: 5 * 3_600)
+        #expect(unstarted[1].resetsAt == nil)
+        #expect(unstarted[0].resetsAt != nil && unstarted[2].resetsAt != nil)
+        // A small request rounds to 0% but starts the window.
+        #expect(try windows(fiveHourResetIn: 4 * 3_600 + 57 * 60)[1].resetsAt == Self.now.addingTimeInterval(4 * 3_600 + 57 * 60))
     }
 
     @Test func aChangedResponseIsRefused() {
