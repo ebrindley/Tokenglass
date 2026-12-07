@@ -100,6 +100,25 @@ import Testing
         #expect(out.resetsAt == now.addingTimeInterval(2_520))
     }
 
+    @Test func aWorkingProviderOutranksProblems() {
+        let overall = OverallStatus.compute([
+            ProviderSnapshot(provider: .antigravity, available: true, lastError: .failed("agy did not answer")),
+            snapshot(.cursor, remaining: [0.9], error: .signedOut(command: "cursor-agent login", expired: false)),
+            snapshot(.codex, remaining: [0.3], age: 3_600),
+            snapshot(.claude, remaining: [0.6]),
+            snapshot(.openCode, remaining: [0.8]),
+        ], now: now, policy: policy)
+        #expect(overall.status == .ok)
+        #expect(overall.focus == .claude)
+        #expect(overall.focusRemaining == 0.6)
+
+        let problemsOnly = OverallStatus.compute([
+            ProviderSnapshot(provider: .antigravity, available: true, lastError: .failed("agy did not answer")),
+            ProviderSnapshot(provider: .cursor, available: true, lastError: .signedOut(command: "cursor-agent login", expired: false)),
+        ], now: now, policy: policy)
+        #expect(problemsOnly.focus == .cursor)
+    }
+
     @Test func savedOrderIsNormalised() {
         #expect(ProviderID.ordered([]) == ProviderID.allCases)
         #expect(ProviderID.ordered(["cursor", "bogus", "codex", "cursor"]) == [.cursor, .codex, .claude, .antigravity, .openCode])
