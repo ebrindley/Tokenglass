@@ -16,10 +16,10 @@ It never asks for a password or key, and it stores nothing of its own.
 
 | Provider | What it reads | Where the token goes |
 |---|---|---|
-| Claude | nothing directly; runs `claude -p /usage --safe-mode --output-format stream-json` | Claude Code talks to Anthropic itself |
-| Codex | nothing directly; runs `codex app-server` | the Codex CLI talks to OpenAI itself |
-| Antigravity | nothing directly; runs `agy usage --json` | the agy CLI talks to Google itself |
-| Cursor | the Cursor CLI's Keychain items | `api2.cursor.sh` only |
+| Claude | the plan name in `~/.claude.json`; runs `claude -p /usage --safe-mode --no-session-persistence --output-format stream-json --verbose` | Claude Code talks to Anthropic itself |
+| Codex | nothing directly; runs `codex app-server` from the CLI, or from the Codex desktop app in an Applications folder | the Codex CLI talks to the service it is configured for |
+| Antigravity | the user status Antigravity caches in its settings database, opened read-only; runs `agy usage --json` | the agy CLI talks to Google itself |
+| Cursor | the Cursor CLI's Keychain items; runs `cursor-agent about` for the plan name | `api2.cursor.sh` only |
 
 Tokens are held in memory only. Tokenglass never reads Claude's sign-in and never
 refreshes it: Claude Code owns both, and its refresh tokens are single-use, so a refresh
@@ -39,11 +39,11 @@ day. It installs a release only when all of these hold:
 1. the zip matches the SHA-256 in the release's `.zip.sha256` file;
 2. the zip unpacks to exactly `Tokenglass.app`;
 3. the app's bundle ID is `com.ebrindley.Tokenglass` and its version is newer than the running one;
-4. its code signature satisfies
-   `anchor apple generic and identifier "com.ebrindley.Tokenglass" and certificate leaf[subject.OU] = "8W35935J3G"`.
+4. it is signed with the team's Developer ID certificate, which only the release workflow can use:
+   `anchor apple generic and identifier "com.ebrindley.Tokenglass" and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = "8W35935J3G"`.
 
 The signature is checked again after the new copy is in place, and the old copy is put back if
-that check fails. If Tokenglass's folder is not writable, it reports that rather than asking for
+that check fails. If the old copy cannot be put back, the error names the folder where it was kept. If Tokenglass's folder is not writable, it reports that rather than asking for
 a password.
 
 ## What counts as a vulnerability
