@@ -11,25 +11,27 @@ Only the latest release is supported.
 
 ## What Tokenglass does with your sign-ins
 
-Tokenglass reads the sign-ins the providers' own tools already keep on your Mac.
-It never asks for a password or key, and it stores nothing of its own.
+For Claude, Codex and Antigravity, Tokenglass runs each tool's own command and never reads its
+sign-in. For Cursor and OpenCode, it reads the sign-in that tool already keeps on your Mac and uses
+it only to check your usage with that service. It never asks for a password or key, and it stores
+nothing of its own.
 
-| Provider | What it reads | Where the token goes |
+| Provider | What it reads or runs | Where the sign-in goes |
 |---|---|---|
 | Claude | the plan name in `~/.claude.json`; runs `claude -p /usage --safe-mode --no-session-persistence --output-format stream-json --verbose` | Claude Code talks to Anthropic itself |
-| Codex | nothing directly; runs `codex app-server` from the CLI, or from the Codex desktop app in an Applications folder | the Codex CLI talks to the service it is configured for |
+| Codex | runs `codex app-server` from the CLI, or from the Codex desktop app in an Applications folder | the Codex CLI talks to the service it is configured for |
 | Antigravity | the user status Antigravity caches in its settings database, opened read-only; runs `agy usage --json` | the agy CLI talks to Google itself |
-| Cursor | the Cursor CLI's Keychain items; runs `cursor-agent about` for the plan name | `api2.cursor.sh` only, with the client headers the Cursor CLI's `/usage` screen sends |
-| OpenCode | the OpenCode Console sign-in in OpenCode's database, opened read-only; runs nothing | `opencode.ai` only, with the headers OpenCode's own usage request sends; a sign-in saved for another server is not used |
+| Cursor | the Cursor CLI's sign-in in the Keychain; runs `cursor-agent about` for the plan name | Cursor only |
+| OpenCode | OpenCode's sign-in in its database, opened read-only; runs nothing | OpenCode only |
 
-Tokens are held in memory only. Tokenglass never reads Claude's sign-in and never
+Sign-ins are held in memory only. Tokenglass never reads Claude's sign-in and never
 refreshes it: Claude Code owns both, and its refresh tokens are single-use, so a refresh
 by anyone else would sign Claude Code out. Tokenglass runs `/usage` with a minimal
 environment (no API keys or config overrides) in an empty temporary directory, and stays
 out of Claude Code's way around its own renewal. `--safe-mode` does not disable hooks that an
 organization manages (Anthropic documents this), so on a managed Mac an administrator's hooks may
-run with each refresh. It never writes to the providers' files
-or Keychain items, and never logs a token or a response body.
+run with each refresh. It never renews Cursor's or OpenCode's sign-in, never writes to the
+providers' files or Keychain items, and never logs a sign-in or a response body.
 
 ## Updates
 
