@@ -353,8 +353,8 @@ struct VendorColors {
         case .antigravity: .vendor(0x75A661, contrastLight: 0x5E9149, contrastDark: 0x8CC277)
         // ChatGPT's near-black bar; near-white on a dark background, where black would vanish.
         case .codex: .vendor(0x222529, dark: 0xECECEC, contrastLight: 0x222529, contrastDark: 0xECECEC)
-        // The two greys of OpenCode's logo.
-        case .openCode: .vendor(0x4B4646, dark: 0xD2D2D2, contrastLight: 0x1F1F1F, contrastDark: 0xF1ECEC)
+        // OpenCode's console usage bars are blue, not the greys of its logo.
+        case .openCode: .vendor(0x3B5CF6, dark: 0x4F8BFF, contrastLight: 0x2C48D8, contrastDark: 0x7BA2FF)
         }
     }
 
@@ -365,7 +365,7 @@ struct VendorColors {
         case .cursor: .vendor(0x7E7E7E, contrastLight: 0x6E6E6E, contrastDark: 0x9A9A9A)
         case .antigravity: .vendor(0xA8CC99, contrastLight: 0x76A85F, contrastDark: 0xC4E0B8)
         case .codex: main.opacity(0.45)
-        case .openCode: .vendor(0xA8A3A3, dark: 0x8A8585, contrastLight: 0x6F6A6A, contrastDark: 0xB7B1B1)
+        case .openCode: .vendor(0x8FA8FF, dark: 0x7BA2FF, contrastLight: 0x5F7DEB, contrastDark: 0xA8BCFF)
         }
     }
 }
