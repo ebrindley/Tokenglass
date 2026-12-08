@@ -12,7 +12,7 @@ extension Prefs {
 
     static func registerDefaults() {
         UserDefaults.standard.register(defaults: [
-            showPercent: true, refreshMinutes: 5, lowPercent: 20, notify: true,
+            showPercent: true, refreshMinutes: 5, lowPercent: 25, notify: true,
             hiddenProviders: [String](), providerOrder: ProviderID.allCases.map(\.rawValue), autoUpdate: true,
         ])
     }
@@ -36,7 +36,7 @@ extension Prefs {
 struct SettingsView: View {
     let engine: UsageEngine
     @AppStorage(Prefs.refreshMinutes) private var refreshMinutes = 5
-    @AppStorage(Prefs.lowPercent) private var lowPercent = 20
+    @AppStorage(Prefs.lowPercent) private var lowPercent = 25
     @AppStorage(Prefs.notify) private var notify = true
     @AppStorage(Prefs.showPercent) private var showPercent = true
     @State private var hidden: Set<String> = Set(UserDefaults.standard.stringArray(forKey: Prefs.hiddenProviders) ?? [])
@@ -58,7 +58,7 @@ struct SettingsView: View {
                 Picker("Warn at", selection: $lowPercent) {
                     ForEach([40, 30, 25, 20, 15, 10], id: \.self) { Text("\(100 - $0)% used").tag($0) }
                 }
-                Toggle("Notify when a plan runs low or out", isOn: $notify)
+                Toggle("Notify at 90% used and when a plan runs out", isOn: $notify)
             }
             Section("Providers") {
                 // A List inside the Section: the grouped Form does not offer drag-to-reorder.

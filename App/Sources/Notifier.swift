@@ -2,11 +2,12 @@ import AppKit
 import TokenglassKit
 import UserNotifications
 
-/// Posts one notification when a provider turns low and another when it runs out.
-/// It stays quiet until that provider recovers, so a plan sitting at 12% doesn't repeat.
+/// Posts one notification when a provider reaches 90% used and another when it runs out; the
+/// warning level before that shows only in the menu bar and cards. It stays quiet until that
+/// provider recovers, so a plan sitting at 95% doesn't repeat.
 @MainActor
 final class Notifier: NSObject, UNUserNotificationCenterDelegate {
-    private enum Level: Int { case fine, low, out }
+    private enum Level: Int { case fine, critical, out }
 
     private let engine: UsageEngine
     private var notified: [ProviderID: Level] = [:]
@@ -33,8 +34,8 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
             let status = engine.status(of: id)
             let level: Level
             switch status {
-            case .ok: level = .fine
-            case .low: level = .low
+            case .ok, .low: level = .fine
+            case .critical: level = .critical
             case .out: level = .out
             // Sign-in, stale and error states say nothing new about the quota.
             default: continue
@@ -61,9 +62,9 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
             content.sound = .default
         } else {
             let window = windows.filter { $0.remaining != nil }.min { ($0.remaining ?? 1) < ($1.remaining ?? 1) }
-            // A full pool of Cursor's or OpenCode Go's included usage is not a block, so it is not worded as running low.
+            // A full pool of Cursor's or OpenCode Go's included usage is not a block, so it is not worded as nearly out.
             let usedUp = [.cursor, .openCode].contains(id) && (window?.remaining ?? 1) <= 0
-            content.title = usedUp ? "\(id.displayName) included usage is used up" : "\(id.displayName) is running low"
+            content.title = usedUp ? "\(id.displayName) included usage is used up" : "\(id.displayName) is nearly out"
             content.body = [usedUp ? window.map { "\($0.label): 100% of included usage." }
                                    : window.map { "\($0.label): \(Int(((1 - ($0.remaining ?? 0)) * 100).rounded()))% used." },
                             window?.resetsAt.map { "Resets \(DurationText.reset($0, now: now))." }]

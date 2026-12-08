@@ -71,15 +71,17 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         guard signature != lastSignature else { return }
         lastSignature = signature
         guard let button = item.button else { return }
-        if let glyph = HourglassIcons.menuBarColorGlyph(overall: overall) {
-            let text = HourglassIcons.menuBarText(overall: overall, showPercent: showPercent, now: now)
-            button.image = glyph
-            button.imagePosition = .imageLeading
-            button.font = HourglassIcons.font
-            button.title = text.map { " \($0)" } ?? ""
+        button.image = HourglassIcons.menuBarGlyph(overall: overall)
+        button.imagePosition = .imageLeading
+        button.font = HourglassIcons.font
+        // A leading space sets the text off from the logo.
+        let title = HourglassIcons.menuBarText(overall: overall, showPercent: showPercent, now: now).map { " \($0)" } ?? ""
+        // Amber when low, red when nearly out or out; otherwise the plain title, which the menu bar
+        // draws in its own text colour.
+        if let color = StatusPalette.text(overall.status) {
+            button.attributedTitle = NSAttributedString(string: title, attributes: [.font: HourglassIcons.font, .foregroundColor: color])
         } else {
-            button.image = HourglassIcons.menuBarImage(overall: overall, showPercent: showPercent, now: now)
-            button.title = ""
+            button.title = title
         }
     }
 }

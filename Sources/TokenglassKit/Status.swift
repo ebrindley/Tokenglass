@@ -2,7 +2,10 @@ import Foundation
 
 public enum ProviderStatus: Sendable, Equatable {
     case ok
+    /// Past the warning level (75% used by default).
     case low
+    /// 90% used or more, short of a confirmed block.
+    case critical
     case out
     case signedOut(command: String, expired: Bool)
     /// The Keychain needs the user to click Allow.
@@ -16,7 +19,7 @@ public enum ProviderStatus: Sendable, Equatable {
     /// A current reading: ok, low or out.
     public var isWorking: Bool {
         switch self {
-        case .ok, .low, .out: true
+        case .ok, .low, .critical, .out: true
         default: false
         }
     }
@@ -24,7 +27,8 @@ public enum ProviderStatus: Sendable, Equatable {
     /// Higher is worse; among working providers, or else among the rest, the worst drives the menu bar icon.
     public var severity: Int {
         switch self {
-        case .out: 6
+        case .out: 7
+        case .critical: 6
         case .low: 5
         case .signedOut, .needsAccess, .unsupported: 4
         case .error: 3
@@ -58,13 +62,18 @@ public struct ProviderSnapshot: Sendable, Equatable {
 }
 
 public struct StatusPolicy: Sendable, Equatable {
+    /// Share left at or below which a provider is low.
     public var lowThreshold: Double
+    /// Share left at or below which it is critical; fixed, so a raised warning level never reaches it.
+    public var criticalThreshold: Double
     public var refreshInterval: TimeInterval
     /// A reading older than this many missed intervals is stale.
     public var staleAfterIntervals: Double
 
-    public init(lowThreshold: Double = 0.20, refreshInterval: TimeInterval = 300, staleAfterIntervals: Double = 3) {
+    public init(lowThreshold: Double = 0.25, criticalThreshold: Double = 0.10, refreshInterval: TimeInterval = 300,
+                staleAfterIntervals: Double = 3) {
         self.lowThreshold = lowThreshold
+        self.criticalThreshold = criticalThreshold
         self.refreshInterval = refreshInterval
         self.staleAfterIntervals = staleAfterIntervals
     }
@@ -115,8 +124,14 @@ public enum StatusEvaluator {
             || windows.contains { $0.limitReached }
         if isOut { return .out }
 
-        let lowest = windows.compactMap(\.remaining).min()
-        if let lowest, lowest <= policy.lowThreshold { return .low }
+        return level(remaining: windows.compactMap(\.remaining).min(), policy: policy)
+    }
+
+    /// The working status for a share left, before any block: ok, low or critical.
+    public static func level(remaining: Double?, policy: StatusPolicy) -> ProviderStatus {
+        guard let remaining else { return .ok }
+        if remaining <= policy.criticalThreshold { return .critical }
+        if remaining <= policy.lowThreshold { return .low }
         return .ok
     }
 }

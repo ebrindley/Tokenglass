@@ -2,7 +2,9 @@
 
 A macOS menu bar app that shows how much of your AI subscription limits you have used:
 Claude, Codex (ChatGPT plan), Antigravity, Cursor and OpenCode Go. The menu bar shows the logo of the plan
-closest to its limit and how much of it is used, turning orange when low and red when out.
+closest to its limit and how much of it is used: the number turns amber at 75% used and red at 90%,
+the levels claude.ai uses, and a notification comes at 90% and when a plan runs out. The 75% level
+can be changed in Settings.
 
 <img src="docs/screenshot.png" width="352" alt="The Tokenglass panel under its menu bar item, with usage cards for Claude, Codex, Antigravity, Cursor and OpenCode">
 
