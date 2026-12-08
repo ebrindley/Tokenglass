@@ -15,7 +15,7 @@ command to run in Terminal.
 
 Requires macOS 15 or later, on Apple silicon or Intel.
 
-## Install
+### Install
 
 Download the latest `Tokenglass-<version>.zip` from
 [Releases](https://github.com/ebrindley/Tokenglass/releases), unzip it and move Tokenglass to
@@ -25,19 +25,19 @@ Settings, Updates.
 
 Download Tokenglass only from its GitHub Releases page.
 
-## Privacy
+### Privacy
 
 Tokenglass has no account, server, analytics or telemetry, and keeps its settings on your Mac. It
 connects only to the AI services you use and to GitHub for updates. See [SECURITY.md](SECURITY.md)
 for how it handles sign-ins.
 
-## Uninstall
+### Uninstall
 
 Quit Tokenglass from its menu, move it from Applications to the Trash, and remove its settings
 with `defaults delete com.ebrindley.Tokenglass`. If it was set to open at login and still
 appears in System Settings, General, Login Items, remove it there.
 
-## Build
+### Build
 
 Requires Xcode 26 or later and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
 
@@ -49,17 +49,17 @@ swift test            # TokenglassKit unit tests
 swift run tgprobe codex   # print one provider's reading (claude, codex, antigravity, cursor, opencode)
 ```
 
-## Release
+### Release
 
 Push a `v*` tag (`scripts/release.sh <version>`) and approve the signing job in
 GitHub Actions. See [docs/RELEASING.md](docs/RELEASING.md).
 
-## Contributing
+### Contributing
 
 Issues are welcome; pull requests are not accepted. See [CONTRIBUTING.md](CONTRIBUTING.md)
 and [SECURITY.md](SECURITY.md). MIT licensed.
 
-## Trademarks
+### Trademarks
 
 Tokenglass is an independent project, not affiliated with or endorsed by Anthropic, OpenAI,
 Google, Anysphere (Cursor) or Anomaly (OpenCode). Claude, Codex, ChatGPT, Gemini, Antigravity, Cursor
