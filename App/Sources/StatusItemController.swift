@@ -70,6 +70,16 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         let signature = "\(overall.status.severity)\(overall.focus?.rawValue ?? "")\(Int((overall.focusRemaining ?? -1) * 100))\(countdown)\(showPercent)"
         guard signature != lastSignature else { return }
         lastSignature = signature
-        item.button?.image = HourglassIcons.menuBarImage(overall: overall, showPercent: showPercent, now: now)
+        guard let button = item.button else { return }
+        if let glyph = HourglassIcons.menuBarColorGlyph(overall: overall) {
+            let text = HourglassIcons.menuBarText(overall: overall, showPercent: showPercent, now: now)
+            button.image = glyph
+            button.imagePosition = .imageLeading
+            button.font = HourglassIcons.font
+            button.title = text.map { " \($0)" } ?? ""
+        } else {
+            button.image = HourglassIcons.menuBarImage(overall: overall, showPercent: showPercent, now: now)
+            button.title = ""
+        }
     }
 }

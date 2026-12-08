@@ -23,8 +23,23 @@ enum Brand {
         }
     }
 
+    /// A full-colour mark, drawn as is, for providers whose logo is multicoloured. The
+    /// template logo stays for places that must be one colour, such as the warning states.
+    static func colorLogoName(_ id: ProviderID) -> String? {
+        id == .antigravity ? "logo-gemini-color" : nil
+    }
+
     static func logoImage(_ id: ProviderID) -> NSImage? {
         NSImage(named: logoName(id))
+    }
+
+    /// The full-colour logo at a fixed size, for AppKit drawing.
+    static func colorLogo(_ id: ProviderID, size: CGFloat) -> NSImage? {
+        guard let name = colorLogoName(id), let base = NSImage(named: name) else { return nil }
+        return NSImage(size: NSSize(width: size, height: size), flipped: false) { rect in
+            base.draw(in: rect)
+            return true
+        }
     }
 
     /// The logo filled with one colour, for AppKit drawing (the menu bar glyph).
@@ -60,12 +75,21 @@ struct ProviderLogo: View {
     var size: CGFloat = 18
 
     var body: some View {
-        Image(Brand.logoName(id))
-            .resizable()
-            .renderingMode(.template)
-            .scaledToFit()
-            .frame(width: size, height: size)
-            .foregroundStyle(Brand.tint(id).map { Color(nsColor: $0) } ?? Color.primary)
-            .accessibilityHidden(true)
+        if let color = Brand.colorLogoName(id) {
+            Image(color)
+                .resizable()
+                .renderingMode(.original)
+                .scaledToFit()
+                .frame(width: size, height: size)
+                .accessibilityHidden(true)
+        } else {
+            Image(Brand.logoName(id))
+                .resizable()
+                .renderingMode(.template)
+                .scaledToFit()
+                .frame(width: size, height: size)
+                .foregroundStyle(Brand.tint(id).map { Color(nsColor: $0) } ?? Color.primary)
+                .accessibilityHidden(true)
+        }
     }
 }
