@@ -111,3 +111,5 @@ and OpenCode are
 trademarks of their owners. Their names and logos, including those on the app icon, appear
 only to identify the providers Tokenglass reads.
 The MIT license covers Tokenglass's own code and artwork, not those logos.
+The full-colour Gemini mark is adapted from [LobeHub Icons](https://github.com/lobehub/lobe-icons)
+(MIT, Copyright (c) 2023 LobeHub); its notice is in the SVG file.
