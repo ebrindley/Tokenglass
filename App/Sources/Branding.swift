@@ -23,23 +23,14 @@ enum Brand {
         }
     }
 
-    /// A full-colour mark, drawn as is, for providers whose logo is multicoloured. The
-    /// template logo stays for places that must be one colour, such as the warning states.
+    /// A full-colour mark, drawn as is in the panel, for providers whose logo is multicoloured.
+    /// The menu bar keeps the one-colour logo.
     static func colorLogoName(_ id: ProviderID) -> String? {
         id == .antigravity ? "logo-gemini-color" : nil
     }
 
     static func logoImage(_ id: ProviderID) -> NSImage? {
         NSImage(named: logoName(id))
-    }
-
-    /// The full-colour logo at a fixed size, for AppKit drawing.
-    static func colorLogo(_ id: ProviderID, size: CGFloat) -> NSImage? {
-        guard let name = colorLogoName(id), let base = NSImage(named: name) else { return nil }
-        return NSImage(size: NSSize(width: size, height: size), flipped: false) { rect in
-            base.draw(in: rect)
-            return true
-        }
     }
 
     /// The logo filled with one colour, for AppKit drawing (the menu bar glyph).
@@ -55,17 +46,54 @@ enum Brand {
     }
 }
 
-/// Status colours for the cards.
-extension ProviderStatus {
-    var color: Color { Color(nsColor: nsColor) }
+/// Warning colours, after claude.ai's usage page: amber from 75% used, red from 90%. Each has
+/// a light and a dark shade, and deeper or brighter ones for Increase Contrast.
+enum StatusPalette {
+    static func bar(_ status: ProviderStatus) -> NSColor? {
+        switch status {
+        case .low: .adaptive(0xFCBE1E, dark: 0xFCBE1E, contrastLight: 0xA86B00, contrastDark: 0xFFD24D)
+        case .critical, .out: .adaptive(0xD44E49, dark: 0xE5534D, contrastLight: 0xB3302B, contrastDark: 0xFF6B66)
+        default: nil
+        }
+    }
 
-    var nsColor: NSColor {
-        switch self {
-        case .ok: .systemGreen
-        case .low: .systemOrange
-        case .out: .systemRed
-        case .signedOut, .needsAccess, .error, .unsupported: .systemYellow
-        case .stale, .noData: .systemGray
+    /// The bar's earlier, lighter part (such as Fable's share) in a warning state.
+    static func lighterBar(_ status: ProviderStatus) -> NSColor? {
+        switch status {
+        case .low: bar(status)?.withAlphaComponent(0.6)
+        case .critical, .out: .adaptive(0xF68D8B, dark: 0xF68D8B, contrastLight: 0xE06A67, contrastDark: 0xFFA8A6)
+        default: nil
+        }
+    }
+
+    static func track(_ status: ProviderStatus) -> NSColor? {
+        switch status {
+        case .low: .adaptive(0xFCF1D6, dark: 0x412300, contrastLight: 0xF8E2A8, contrastDark: 0x5A3400)
+        case .critical, .out: .adaptive(0xFBECEC, dark: 0x462E2D, contrastLight: 0xF6D4D4, contrastDark: 0x5E3634)
+        default: nil
+        }
+    }
+
+    /// Text and the card's warning symbols: amber is darker on a light background, where the bar's amber is hard to read.
+    static func text(_ status: ProviderStatus) -> NSColor? {
+        switch status {
+        case .low: .adaptive(0xA86B00, dark: 0xFCBE1E, contrastLight: 0x855400, contrastDark: 0xFFD45C)
+        case .critical, .out: .adaptive(0xB53834, dark: 0xF68D8B, contrastLight: 0x9B2A27, contrastDark: 0xFFA8A6)
+        default: nil
+        }
+    }
+}
+
+extension NSColor {
+    /// One colour per appearance, resolved when drawn, so the menu bar's own appearance picks it.
+    static func adaptive(_ light: UInt32, dark: UInt32, contrastLight: UInt32, contrastDark: UInt32) -> NSColor {
+        NSColor(name: nil) { appearance in
+            switch appearance.bestMatch(from: [.aqua, .darkAqua, .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua]) {
+            case .darkAqua: NSColor(hex: dark)
+            case .accessibilityHighContrastAqua: NSColor(hex: contrastLight)
+            case .accessibilityHighContrastDarkAqua: NSColor(hex: contrastDark)
+            default: NSColor(hex: light)
+            }
         }
     }
 }

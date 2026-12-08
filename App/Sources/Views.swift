@@ -282,8 +282,7 @@ struct ProviderCard: View {
 
     func windowStatus(_ window: UsageWindow) -> ProviderStatus {
         if window.limitReached { return .out }
-        if let remaining = window.remaining, remaining <= engine.policy.lowThreshold { return .low }
-        return .ok
+        return StatusEvaluator.level(remaining: window.remaining, policy: engine.policy)
     }
 }
 
@@ -298,16 +297,19 @@ private struct WindowRow: View {
             HStack(alignment: .firstTextBaseline) {
                 Text(window.label).font(.caption.weight(.medium))
                 Spacer()
+                // Red from 90% used; amber shows in the bar and symbols only, as on claude.ai.
                 Text(window.note ?? percentText)
-                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(status == .low ? Color.secondary : StatusPalette.text(status).map { Color(nsColor: $0) } ?? .secondary)
             }
             GeometryReader { proxy in
                 let used = CGFloat(1 - (window.remaining ?? 1))
                 let lighter = min(CGFloat(window.lighterPart ?? 0), used)
                 ZStack(alignment: .leading) {
-                    Capsule().fill(Color(nsColor: .tokenglassTrack))
+                    Capsule().fill(Color(nsColor: StatusPalette.track(status) ?? .tokenglassTrack))
                     HStack(spacing: 0) {
-                        Rectangle().fill(status == .ok ? colors.light : barColor.opacity(0.45)).frame(width: proxy.size.width * lighter)
+                        Rectangle().fill(StatusPalette.lighterBar(status).map { Color(nsColor: $0) } ?? colors.light)
+                            .frame(width: proxy.size.width * lighter)
                         Rectangle().fill(barColor).frame(width: proxy.size.width * (used - lighter))
                     }
                     .clipShape(Capsule())
@@ -329,16 +331,14 @@ private struct WindowRow: View {
 
     var barColor: Color {
         switch status {
-        case .low: .orange
-        case .out: .red
         case .stale, .noData: .gray
-        default: colors.bar
+        default: StatusPalette.bar(status).map { Color(nsColor: $0) } ?? colors.bar
         }
     }
 }
 
 /// Each vendor's own bar colours, sampled from its usage page: the card's first bar takes the
-/// main colour and any later bar the second one. Low and out still show orange and red.
+/// main colour and any later bar the second one. Warning states use `StatusPalette` instead.
 struct VendorColors {
     let provider: ProviderID
     /// A bar after the card's first.
@@ -374,14 +374,7 @@ extension Color {
     /// A vendor colour with the deeper (light mode) and brighter (dark mode) shades used when
     /// Increase Contrast is on.
     static func vendor(_ light: UInt32, dark: UInt32? = nil, contrastLight: UInt32, contrastDark: UInt32) -> Color {
-        Color(nsColor: NSColor(name: nil) { appearance in
-            switch appearance.bestMatch(from: [.aqua, .darkAqua, .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua]) {
-            case .darkAqua: NSColor(hex: dark ?? light)
-            case .accessibilityHighContrastAqua: NSColor(hex: contrastLight)
-            case .accessibilityHighContrastDarkAqua: NSColor(hex: contrastDark)
-            default: NSColor(hex: light)
-            }
-        })
+        Color(nsColor: .adaptive(light, dark: dark ?? light, contrastLight: contrastLight, contrastDark: contrastDark))
     }
 }
 
@@ -436,16 +429,19 @@ enum UsedText {
     }
 }
 
-/// Orange warning triangle when running low, red cross when out: the warning never rests on
-/// colour alone.
+/// A warning triangle, amber when running low and red when nearly out, and a red cross when
+/// out: the warning never rests on colour alone.
 private struct StatusSymbol: View {
     let status: ProviderStatus
 
     var body: some View {
+        let color = StatusPalette.text(status).map { Color(nsColor: $0) } ?? .primary
         switch status {
-        case .low: Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+        case .low: Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(color)
             .accessibilityLabel("Running low")
-        case .out: Image(systemName: "xmark.octagon.fill").foregroundStyle(.red)
+        case .critical: Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(color)
+            .accessibilityLabel("Nearly out")
+        case .out: Image(systemName: "xmark.octagon.fill").foregroundStyle(color)
             .accessibilityLabel("Limit reached")
         default: EmptyView()
         }

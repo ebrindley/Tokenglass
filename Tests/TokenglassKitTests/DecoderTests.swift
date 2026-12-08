@@ -88,7 +88,7 @@ func fixture(_ name: String, extension ext: String = "json") throws -> Data {
         #expect(obs.windows[1].detail.isEmpty)
         let snapshot = ProviderSnapshot(provider: .cursor, available: true, observation: obs)
         let status = StatusEvaluator.status(of: snapshot, now: obs.observedAt, policy: .default)
-        #expect(status == .low)
+        #expect(status == .critical)
     }
 
     @Test func fullMonthlyFallbackPoolIsNotBlocking() throws {

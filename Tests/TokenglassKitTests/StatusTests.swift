@@ -18,9 +18,18 @@ import Testing
 
     @Test func thresholds() {
         #expect(StatusEvaluator.status(of: snapshot(remaining: [0.5, 0.9]), now: now, policy: policy) == .ok)
-        #expect(StatusEvaluator.status(of: snapshot(remaining: [0.2]), now: now, policy: policy) == .low)
-        #expect(StatusEvaluator.status(of: snapshot(remaining: [0.0]), now: now, policy: policy) == .low,
-                "0% left without a confirmed block is low, not out")
+        #expect(StatusEvaluator.status(of: snapshot(remaining: [0.26]), now: now, policy: policy) == .ok)
+        #expect(StatusEvaluator.status(of: snapshot(remaining: [0.25]), now: now, policy: policy) == .low)
+        #expect(StatusEvaluator.status(of: snapshot(remaining: [0.11]), now: now, policy: policy) == .low)
+        #expect(StatusEvaluator.status(of: snapshot(remaining: [0.10]), now: now, policy: policy) == .critical)
+        #expect(StatusEvaluator.status(of: snapshot(remaining: [0.0]), now: now, policy: policy) == .critical,
+                "0% left without a confirmed block is critical, not out")
+        #expect(StatusEvaluator.status(of: snapshot(remaining: [Double(Float(0.1))]), now: now, policy: policy) == .critical,
+                "agy's Float32 0.1 shows as 90% used")
+        #expect(StatusEvaluator.status(of: snapshot(remaining: [0.106]), now: now, policy: policy) == .low, "shows as 89%")
+        let raised = StatusPolicy(lowThreshold: 0.10)
+        #expect(StatusEvaluator.status(of: snapshot(remaining: [0.05]), now: now, policy: raised) == .critical,
+                "a warning level at the critical one still turns critical")
         #expect(StatusEvaluator.status(of: snapshot(remaining: [0.0], reached: true), now: now, policy: policy) == .out)
         #expect(StatusEvaluator.status(of: snapshot(remaining: [0.4], blocked: true), now: now, policy: policy) == .out)
     }
@@ -87,7 +96,7 @@ import Testing
             snapshot(.codex, remaining: [0.10]),
             snapshot(.cursor, remaining: [0.9]),
         ], now: now, policy: policy)
-        #expect(overall.status == .low)
+        #expect(overall.status == .critical)
         #expect(overall.focus == .codex)
         #expect(overall.lowestRemaining == 0.10)
 
