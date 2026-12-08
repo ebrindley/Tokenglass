@@ -24,6 +24,9 @@ import Testing
         #expect(StatusEvaluator.status(of: snapshot(remaining: [0.10]), now: now, policy: policy) == .critical)
         #expect(StatusEvaluator.status(of: snapshot(remaining: [0.0]), now: now, policy: policy) == .critical,
                 "0% left without a confirmed block is critical, not out")
+        #expect(StatusEvaluator.status(of: snapshot(remaining: [Double(Float(0.1))]), now: now, policy: policy) == .critical,
+                "agy's Float32 0.1 shows as 90% used")
+        #expect(StatusEvaluator.status(of: snapshot(remaining: [0.106]), now: now, policy: policy) == .low, "shows as 89%")
         let raised = StatusPolicy(lowThreshold: 0.10)
         #expect(StatusEvaluator.status(of: snapshot(remaining: [0.05]), now: now, policy: raised) == .critical,
                 "a warning level at the critical one still turns critical")

@@ -435,7 +435,7 @@ private struct StatusSymbol: View {
     let status: ProviderStatus
 
     var body: some View {
-        let color = StatusPalette.bar(status).map { Color(nsColor: $0) } ?? .primary
+        let color = StatusPalette.text(status).map { Color(nsColor: $0) } ?? .primary
         switch status {
         case .low: Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(color)
             .accessibilityLabel("Running low")

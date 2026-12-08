@@ -16,14 +16,16 @@ enum HourglassIcons {
         return glyph
     }
 
+    /// A warning keeps some text even with the percent hidden or no reset time known: the logo
+    /// never changes colour, so the text is the only place the menu bar shows it.
     static func menuBarText(overall: OverallStatus, showPercent: Bool, now: Date) -> String? {
-        switch overall.status {
-        case .out:
-            overall.resetsAt.map { DurationText.compact(until: $0, now: now) }
-        case .signedOut, .needsAccess, .error, .unsupported:
-            "!"
-        default:
-            showPercent ? overall.focusRemaining.map { "\(Int(((1 - $0) * 100).rounded()))%" } : nil
+        let percent = showPercent ? overall.focusRemaining.map { "\(Int(((1 - $0) * 100).rounded()))%" } : nil
+        let warning = "\u{26A0}\u{FE0E}"
+        return switch overall.status {
+        case .out: overall.resetsAt.map { DurationText.compact(until: $0, now: now) } ?? warning
+        case .low, .critical: percent ?? warning
+        case .signedOut, .needsAccess, .error, .unsupported: "!"
+        default: percent
         }
     }
 }

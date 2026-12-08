@@ -127,11 +127,14 @@ public enum StatusEvaluator {
         return level(remaining: windows.compactMap(\.remaining).min(), policy: policy)
     }
 
-    /// The working status for a share left, before any block: ok, low or critical.
+    /// The working status for a share left, before any block: ok, low or critical. Compared in
+    /// whole percent used, as shown, so a reading such as agy's Float32 0.1 that displays as
+    /// 90% is critical too.
     public static func level(remaining: Double?, policy: StatusPolicy) -> ProviderStatus {
         guard let remaining else { return .ok }
-        if remaining <= policy.criticalThreshold { return .critical }
-        if remaining <= policy.lowThreshold { return .low }
+        let used = ((1 - remaining) * 100).rounded()
+        if used >= ((1 - policy.criticalThreshold) * 100).rounded() { return .critical }
+        if used >= ((1 - policy.lowThreshold) * 100).rounded() { return .low }
         return .ok
     }
 }

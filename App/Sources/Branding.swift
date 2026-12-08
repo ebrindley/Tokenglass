@@ -51,7 +51,7 @@ enum Brand {
 enum StatusPalette {
     static func bar(_ status: ProviderStatus) -> NSColor? {
         switch status {
-        case .low: .adaptive(0xFCBE1E, dark: 0xFCBE1E, contrastLight: 0xC98A00, contrastDark: 0xFFD24D)
+        case .low: .adaptive(0xFCBE1E, dark: 0xFCBE1E, contrastLight: 0xA86B00, contrastDark: 0xFFD24D)
         case .critical, .out: .adaptive(0xD44E49, dark: 0xE5534D, contrastLight: 0xB3302B, contrastDark: 0xFF6B66)
         default: nil
         }
@@ -74,7 +74,7 @@ enum StatusPalette {
         }
     }
 
-    /// Text and symbols: amber is darker on a light background, where the bar's amber is hard to read.
+    /// Text and the card's warning symbols: amber is darker on a light background, where the bar's amber is hard to read.
     static func text(_ status: ProviderStatus) -> NSColor? {
         switch status {
         case .low: .adaptive(0xA86B00, dark: 0xFCBE1E, contrastLight: 0x855400, contrastDark: 0xFFD45C)
