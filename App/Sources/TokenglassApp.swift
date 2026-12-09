@@ -29,13 +29,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: StatusItemController?
     private var notifier: Notifier?
 
+    // A notification click that launches the app is delivered only to a delegate set before launch finishes.
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        notifier = Notifier(engine: engine)
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         // SwiftUI apps may be quit by the system when no window is open; this one lives in the menu bar.
         ProcessInfo.processInfo.disableAutomaticTermination("Tokenglass watches usage from the menu bar")
         Prefs.registerDefaults()
         Prefs.apply(to: engine)
         statusItem = StatusItemController(engine: engine)
-        notifier = Notifier(engine: engine)
         engine.start()
         AppUpdates.shared.start()
 

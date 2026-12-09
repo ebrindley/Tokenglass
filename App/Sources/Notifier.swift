@@ -70,6 +70,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
                             window?.resetsAt.map { "Resets \(DurationText.reset($0, now: now))." }]
                 .compactMap { $0 }.joined(separator: " ")
         }
+        content.userInfo = ["provider": id.rawValue]
         let request = UNNotificationRequest(identifier: "\(id.rawValue)-\(level)", content: content, trigger: nil)
 
         // Permission is asked the first time there is something to say, not at launch.
@@ -88,6 +89,14 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
                 break
             }
         }
+    }
+
+    /// Clicking a notification opens that provider's usage page, where the vendor offers more usage.
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
+              let raw = response.notification.request.content.userInfo["provider"] as? String,
+              let url = ProviderID(rawValue: raw)?.usagePageURL else { return }
+        await MainActor.run { _ = NSWorkspace.shared.open(url) }
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
