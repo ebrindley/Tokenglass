@@ -211,7 +211,8 @@ struct ProviderCard: View {
             ForEach(bars) { window in
                 VStack(alignment: .leading, spacing: 2) {
                     WindowRow(window: window, status: windowStatus(window), now: now,
-                              colors: VendorColors(provider: snapshot.provider, second: window.id != bars.first?.id))
+                              colors: VendorColors(provider: snapshot.provider, second: window.id != bars.first?.id),
+                              usagePage: window.id == bars.first?.id ? usagePage(status) : nil)
                     ForEach(live.filter { $0.display == .companion(of: window.id) }) { companion in
                         CompanionLine(window: companion, status: windowStatus(companion), parentReset: window.resetsAt, now: now)
                     }
@@ -280,6 +281,13 @@ struct ProviderCard: View {
         }
     }
 
+    /// The vendor's usage page, offered only once a limit is near or reached.
+    func usagePage(_ status: ProviderStatus) -> UsagePage? {
+        guard status == .critical || status == .out, let url = snapshot.provider.usagePageURL else { return nil }
+        return UsagePage(provider: snapshot.provider, url: url,
+                         note: snapshot.provider.usagePageNote(planName: snapshot.observation?.planName))
+    }
+
     func windowStatus(_ window: UsageWindow) -> ProviderStatus {
         if window.limitReached { return .out }
         return StatusEvaluator.level(remaining: window.remaining, policy: engine.policy)
@@ -291,6 +299,8 @@ private struct WindowRow: View {
     let status: ProviderStatus
     let now: Date
     let colors: VendorColors
+    var usagePage: UsagePage? = nil
+    @State private var linkWidth = UsagePageLink.estimatedWidth
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
@@ -317,12 +327,29 @@ private struct WindowRow: View {
             }
             .frame(height: 6)
             // The reset gets its own line so the local time and zone are never cut off.
-            if window.note == nil, let reset = window.resetsAt {
-                Text("Resets \(DurationText.reset(reset, now: now))")
-                    .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+            let reset = window.note == nil ? window.resetsAt.map { "Resets \(DurationText.reset($0, now: now))" } : nil
+            if usagePage == nil {
+                if let reset { Text(reset).font(.caption2.monospacedDigit()).foregroundStyle(.secondary) }
+            } else {
+                // The link shares the reset line when both fit, and otherwise takes the line below.
+                ViewThatFits(in: .horizontal) {
+                    Text(reset ?? " ").fixedSize().padding(.trailing, linkWidth)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(reset ?? " ")
+                        Text(" ")
+                    }
+                }
+                .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
             }
         }
         .accessibilityElement(children: .combine)
+        // Outside the combined element, so VoiceOver can reach the link on its own.
+        .overlay(alignment: .bottomTrailing) {
+            if let usagePage {
+                UsagePageLink(page: usagePage)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { linkWidth = $0 + 6 }
+            }
+        }
     }
 
     var percentText: String {
@@ -393,6 +420,32 @@ extension NSColor {
         case .accessibilityHighContrastAqua: NSColor(white: 1, alpha: 1)
         default: NSColor(white: 1, alpha: 0.9)
         }
+    }
+}
+
+struct UsagePage: Equatable {
+    let provider: ProviderID
+    let url: URL
+    let note: String?
+}
+
+/// Opens the vendor's usage page in the browser. Resetting, buying credits and turning on extra
+/// usage stay on that page; Tokenglass never does them.
+private struct UsagePageLink: View {
+    static let estimatedWidth: CGFloat = 110
+    let page: UsagePage
+
+    var body: some View {
+        Link(destination: page.url) {
+            HStack(spacing: 3) {
+                Text("Open usage page")
+                Image(systemName: "arrow.up.right").imageScale(.small)
+            }
+            .font(.caption2.weight(.medium))
+        }
+        .help([page.url.host().map { $0 + page.url.path() }, page.note].compactMap { $0 }.joined(separator: "\n"))
+        .accessibilityLabel("Open \(page.provider.displayName) usage page in browser")
+        .accessibilityHint(page.note ?? "")
     }
 }
 

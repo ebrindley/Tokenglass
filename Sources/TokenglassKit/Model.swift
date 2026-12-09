@@ -66,6 +66,29 @@ public enum ProviderID: String, Codable, CaseIterable, Sendable, Identifiable {
         case .openCode: URL(string: "https://opencode.ai/docs/")!
         }
     }
+
+    /// The vendor's own page for usage, where its resets and extra usage are offered. Tokenglass only
+    /// opens it. Nil where no such page is confirmed: Antigravity shows usage only in its app.
+    public var usagePageURL: URL? {
+        switch self {
+        case .claude: URL(string: "https://claude.ai/settings/usage")!
+        case .codex: URL(string: "https://chatgpt.com/codex/settings/usage")!
+        case .antigravity, .cursor, .openCode: nil
+        }
+    }
+
+    /// Shown with the usage page link on an organization plan, where members cannot buy more themselves.
+    public func usagePageNote(planName: String?) -> String? {
+        let plan = planName?.lowercased() ?? ""
+        switch self {
+        case .claude where plan.hasSuffix("team") || plan.hasSuffix("enterprise"):
+            return "Your organization's owners manage extra usage"
+        case .codex where ["business", "enterprise", "edu"].contains { plan.hasSuffix($0) }:
+            return "Your workspace admins manage credits"
+        default:
+            return nil
+        }
+    }
 }
 
 /// One usage window, such as Claude's 5-hour limit or Codex's weekly limit.

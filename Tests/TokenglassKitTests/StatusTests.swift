@@ -176,3 +176,26 @@ import Testing
         #expect(DurationText.lineReset(monthly, now: now, timeZone: zone, locale: locale) == "Jan 5")
     }
 }
+
+@Suite struct UsagePageTests {
+    @Test func onlyConfirmedPagesAreLinked() {
+        #expect(ProviderID.claude.usagePageURL?.absoluteString == "https://claude.ai/settings/usage")
+        #expect(ProviderID.codex.usagePageURL?.absoluteString == "https://chatgpt.com/codex/settings/usage")
+        #expect([ProviderID.antigravity, .cursor, .openCode].allSatisfy { $0.usagePageURL == nil })
+    }
+
+    @Test func organizationPlansGetANote() {
+        func claude(_ account: String) -> String? {
+            ClaudeDecoder.planName(profileJSON: Data(#"{"oauthAccount":\#(account)}"#.utf8))
+        }
+        #expect(ProviderID.claude.usagePageNote(planName: claude(#"{"planDisplayName":"Team"}"#)) != nil)
+        #expect(ProviderID.claude.usagePageNote(planName: claude(#"{"organizationType":"claude_team"}"#)) != nil)
+        #expect(ProviderID.claude.usagePageNote(planName: claude(#"{"organizationType":"claude_enterprise"}"#)) != nil)
+        #expect(ProviderID.claude.usagePageNote(planName: claude(#"{"planDisplayName":"Max"}"#)) == nil)
+        #expect(ProviderID.claude.usagePageNote(planName: nil) == nil)
+        for plan in ["team", "business", "enterprise", "edu"] {
+            #expect(ProviderID.codex.usagePageNote(planName: CodexDecoder.planName(planType: plan)) != nil, "\(plan)")
+        }
+        #expect(ProviderID.codex.usagePageNote(planName: CodexDecoder.planName(planType: "plus")) == nil)
+    }
+}
