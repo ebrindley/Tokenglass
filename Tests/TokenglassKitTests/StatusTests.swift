@@ -180,7 +180,7 @@ import Testing
 @Suite struct UsagePageTests {
     @Test func onlyConfirmedPagesAreLinked() {
         #expect(ProviderID.claude.usagePageURL?.absoluteString == "https://claude.ai/settings/usage")
-        #expect(ProviderID.codex.usagePageURL?.absoluteString == "https://chatgpt.com/codex/settings/usage")
+        #expect(ProviderID.codex.usagePageURL?.absoluteString == "https://chatgpt.com/settings/usage?tab=overview")
         #expect([ProviderID.antigravity, .cursor, .openCode].allSatisfy { $0.usagePageURL == nil })
     }
 

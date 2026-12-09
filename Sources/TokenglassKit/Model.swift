@@ -72,7 +72,7 @@ public enum ProviderID: String, Codable, CaseIterable, Sendable, Identifiable {
     public var usagePageURL: URL? {
         switch self {
         case .claude: URL(string: "https://claude.ai/settings/usage")!
-        case .codex: URL(string: "https://chatgpt.com/codex/settings/usage")!
+        case .codex: URL(string: "https://chatgpt.com/settings/usage?tab=overview")!
         case .antigravity, .cursor, .openCode: nil
         }
     }
