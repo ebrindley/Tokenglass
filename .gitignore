@@ -14,3 +14,4 @@ Tokenglass.xcodeproj/
 .env
 .env.*
 *sparkle*key*
+.build-project/work/
