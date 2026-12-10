@@ -1,0 +1,17 @@
+storage:
+  backend: git-branch
+  branch: build/work
+  worktree: .build-project/work
+  remote: origin
+  preCommitPolicy: optional
+  seam:
+    mainSha: c28bbb9a6ae37a2800027499b9b7c277e0e9e515
+    workRootSha: 551bc1e9c0da315309184992bd388acfd9c541d3
+
+buckets:
+  finding:
+    path: .build-project/finding/
+    archivePath: .build-project/finding/archive/
+  suppression:
+    path: .build-project/suppression/
+    archivePath: .build-project/suppression/archive/
