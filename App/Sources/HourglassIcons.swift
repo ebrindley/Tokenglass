@@ -22,10 +22,28 @@ enum HourglassIcons {
         let percent = showPercent ? overall.focusRemaining.map { "\(Int(((1 - $0) * 100).rounded()))%" } : nil
         let warning = "\u{26A0}\u{FE0E}"
         return switch overall.status {
-        case .out: overall.resetsAt.map { DurationText.compact(until: $0, now: now) } ?? warning
+        case .out: showPercent ? overall.resetsAt.map { DurationText.compact(until: $0, now: now) } ?? warning : warning
+        case .stale: "?"
         case .low, .critical: percent ?? warning
         case .signedOut, .needsAccess, .error, .unsupported: "!"
         default: percent
         }
+    }
+
+    static func accessibilityLabel(overall: OverallStatus, text: String?) -> String {
+        let label = ["Tokenglass", overall.focus?.displayName].compactMap { $0 }.joined(separator: ", ")
+        let state: String? = switch overall.status {
+        case .out: "Limit reached"
+        case .low: "Running low"
+        case .critical: "Nearly out"
+        case .stale: "Reading is old"
+        case .noData: "Waiting for usage"
+        case .signedOut: "Not signed in"
+        case .needsAccess: "Allow access"
+        case .error, .unsupported: "Usage unavailable"
+        case .ok: nil
+        }
+        let number = text.flatMap { $0.first?.isNumber == true ? $0 : nil }
+        return [label, state, number].compactMap { $0 }.joined(separator: ", ")
     }
 }

@@ -66,7 +66,7 @@ public enum CodexDecoder {
     /// The weekly window is the bar; a 5-hour window of the same bucket is a line under it.
     /// Both still count for status.
     static func weeklyFirst(_ windows: [UsageWindow]) -> [UsageWindow] {
-        func bucket(_ window: UsageWindow) -> Substring { window.id.split(separator: ".").first ?? "" }
+        func bucket(_ window: UsageWindow) -> Substring { window.id.prefix(upTo: window.id.lastIndex(of: ".") ?? window.id.endIndex) }
         var result: [UsageWindow] = []
         for window in windows where !window.label.hasSuffix("5h limit") { result.append(window) }
         for window in windows where window.label.hasSuffix("5h limit") {
@@ -121,8 +121,12 @@ public enum CodexDecoder {
         var spendCapped = false
         for (key, limit) in buckets {
             let reached = limit.rateLimitReachedType != nil
-            anyReached = anyReached || reached
-            spendCapped = spendCapped || (limit.spendControlReached ?? false)
+            // A named allowance can be exhausted while the ordinary Codex bucket is usable.
+            let scoped = key != "codex" && limits.ordinaryUsageAllowed == true && limits.rateLimitsByLimitId?["codex"] != nil
+            if !scoped {
+                anyReached = anyReached || reached
+                spendCapped = spendCapped || (limit.spendControlReached ?? false)
+            }
             let prefix = multipleBuckets && key != "codex" ? "\(limit.limitName ?? key) " : ""
             for (slot, window) in [("primary", limit.primary), ("secondary", limit.secondary)] {
                 guard let window else { continue }
@@ -132,7 +136,7 @@ public enum CodexDecoder {
                     label: prefix + windowLabel(minutes: window.windowDurationMins),
                     usedPercent: used,
                     resetsAt: window.resetsAt.map { Date(timeIntervalSince1970: $0) },
-                    limitReached: reached && (used ?? 0) >= 100
+                    limitReached: reached && (used ?? 0) >= 100, affectsProviderStatus: !scoped
                 ))
             }
             if let credits = limit.credits, credits.hasCredits == true, let balance = credits.balance,
@@ -152,8 +156,10 @@ public enum CodexDecoder {
 
         let blocked = limits.ordinaryUsageAllowed == false || spendCapped || anyReached
         let planType = accountResult.account?.planType ?? limits.rateLimits?.planType
-        return UsageReading(provider: .codex, planName: planName(planType: planType), observedAt: now,
-                           windows: windows, blocked: blocked, lines: lines)
+        var reading = UsageReading(provider: .codex, planName: planName(planType: planType), observedAt: now,
+                                   windows: windows, blocked: blocked, lines: lines)
+        reading.spendCapped = spendCapped
+        return reading
     }
 }
 

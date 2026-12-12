@@ -11,6 +11,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
 
     private let engine: UsageEngine
     private var notified: [ProviderID: Level] = [:]
+    private var pending: Set<String> = []
 
     init(engine: UsageEngine) {
         self.engine = engine
@@ -27,7 +28,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    private func check() {
+    func check() {
         let now = Date()
         for snapshot in engine.visible {
             let id = snapshot.provider
@@ -41,7 +42,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
             default: continue
             }
             let previous = notified[id] ?? .fine
-            notified[id] = level
+            if level.rawValue < previous.rawValue { notified[id] = level }
             guard level.rawValue > previous.rawValue,
                   UserDefaults.standard.bool(forKey: Prefs.notify),
                   let reading = snapshot.observation else { continue }
@@ -56,7 +57,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
             let blocking = windows.filter { $0.limitReached || ($0.remaining ?? 1) <= 0 }
             let window = blocking.min { ($0.resetsAt ?? .distantFuture) < ($1.resetsAt ?? .distantFuture) }
             content.title = "\(id.displayName) is out"
-            content.body = [window.map { "\($0.label)\($0.label.lowercased().hasSuffix("limit") ? "" : " limit") reached." },
+            content.body = window == nil ? "The plan is blocked. Check your usage for details." : [window.map { "\($0.label)\($0.label.lowercased().hasSuffix("limit") ? "" : " limit") reached." },
                             window?.resetsAt.map { "Resets \(DurationText.reset($0, now: now))." }]
                 .compactMap { $0 }.joined(separator: " ")
             content.sound = .default
@@ -73,20 +74,27 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         content.userInfo = ["provider": id.rawValue]
         let request = UNNotificationRequest(identifier: "\(id.rawValue)-\(level)", content: content, trigger: nil)
 
-        // Permission is asked the first time there is something to say, not at launch.
-        // Asked each time rather than remembered: the answer can arrive after the request
-        // returns, and the user can change it in System Settings.
+        // Permission can change while a warning is active. Only a delivered request
+        // suppresses another attempt, and concurrent checks share one pending request.
+        guard pending.insert(request.identifier).inserted else { return }
         Task {
+            defer { pending.remove(request.identifier) }
             let center = UNUserNotificationCenter.current()
             switch await center.notificationSettings().authorizationStatus {
             case .authorized, .provisional, .ephemeral:
-                try? await center.add(request)
-            case .notDetermined:
-                if (try? await center.requestAuthorization(options: [.alert, .sound])) == true {
-                    try? await center.add(request)
-                }
-            default:
                 break
+            case .notDetermined:
+                guard (try? await center.requestAuthorization(options: [.alert, .sound])) == true else { return }
+            default:
+                return
+            }
+            guard UserDefaults.standard.bool(forKey: Prefs.notify), engine.enabled.contains(id),
+                  engine.status(of: id) == (level == .out ? .out : .critical) else { return }
+            do {
+                try await center.add(request)
+                if engine.status(of: id) == (level == .out ? .out : .critical) { notified[id] = level }
+            } catch {
+                // A later observation can retry a failed request.
             }
         }
     }

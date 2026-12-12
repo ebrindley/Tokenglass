@@ -233,7 +233,7 @@ public enum OpenCodeDecoder {
             // Before the 5-hour window starts, its reset is "five hours from now" and moves with the
             // clock; once a request starts it, the reset stays put. The percent is whole, so a
             // started window can still read 0%. The margin allows for clock skew.
-            let unstarted = window.key == "rolling" && reset.timeIntervalSince(now) > 5 * 3_600 - 120
+            let unstarted = window.key == "rolling" && !full && used == 0 && reset.timeIntervalSince(now) > 5 * 3_600 - 120
             let shownReset = unstarted ? nil : reset
             return .fromUsedPercent(id: window.id, label: window.label, usedPercent: full ? max(used, 100) : used,
                                     resetsAt: shownReset, display: window.key == "weekly" ? .bar : .companion(of: "weekly"),

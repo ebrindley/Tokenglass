@@ -154,12 +154,11 @@ enum ClaudeUsageCommand {
     }
 }
 
-/// What Tokenglass remembers between runs: the Claude Code version it must not run again, when
-/// Claude Code's own sign-in renews, and the last good reading.
+/// What Tokenglass remembers between runs: the Claude Code version it must not run again, and when
+/// Claude Code's own sign-in renews.
 final class ClaudeUsageState: @unchecked Sendable {
     private let lock = NSLock()
     private let defaults: UserDefaults
-    private var reading: UsageReading?
     private var expiry: Date?
 
     static let disabledKey = "claudeUsageDisabledVersion"
@@ -229,8 +228,6 @@ final class ClaudeUsageState: @unchecked Sendable {
     }
 
 
-    var lastReading: UsageReading? { lock.withLock { reading } }
-
     /// When the run may resume, if `now` falls in the renewal window.
     func renewalDeferral(now: Date) -> Date? {
         lock.withLock {
@@ -247,6 +244,4 @@ final class ClaudeUsageState: @unchecked Sendable {
             defaults.set(expiresAt.timeIntervalSince1970, forKey: Self.expiryKey)
         }
     }
-
-    func accept(_ new: UsageReading) { lock.withLock { reading = new } }
 }

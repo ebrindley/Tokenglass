@@ -145,7 +145,11 @@ private struct Header: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Tokenglass").font(.headline)
                 if let updated = engine.lastUpdated {
-                    Text("Updated \(DurationText.ago(updated, now: now))").font(.caption).foregroundStyle(.secondary)
+                    let partial = engine.visible.contains {
+                        $0.lastError != nil || ($0.observation != nil && !engine.status(of: $0.provider).isWorking)
+                    }
+                    Text(partial ? "Some readings unavailable" : "Updated \(DurationText.ago(updated, now: now))")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
             }
             Spacer()
@@ -192,10 +196,13 @@ struct ProviderCard: View {
                     let blocker = counted.first { $0.limitReached && $0.id != main?.id }
                     HStack(spacing: 4) {
                         StatusSymbol(status: status).font(.callout)
-                        Text(main?.limitReached == true ? "Limit reached"
-                             : blocker.map { UsedText.reached($0.label) } ?? "\(UsedText.percent(remaining)) used")
+                        Text(status == .out
+                             ? blocker.map { UsedText.reached($0.label) } ?? "Limit reached"
+                             : "\(UsedText.percent(remaining)) used")
                             .font(.title3.monospacedDigit().weight(.semibold))
                     }
+                } else if status == .out {
+                    Label("Limit reached", systemImage: "xmark.octagon.fill").foregroundStyle(.red)
                 } else if engine.refreshing.contains(snapshot.provider) {
                     ProgressView().controlSize(.small)
                 }
@@ -215,6 +222,9 @@ struct ProviderCard: View {
                               usagePage: window.id == bars.first?.id ? usagePage(status) : nil)
                     ForEach(live.filter { $0.display == .companion(of: window.id) }) { companion in
                         CompanionLine(window: companion, status: windowStatus(companion), parentReset: window.resetsAt, now: now)
+                        ForEach(companion.detail, id: \.self) { line in
+                            Text(line).font(.caption2).foregroundStyle(.secondary)
+                        }
                     }
                     ForEach(window.detail, id: \.self) { line in
                         Text(line).font(.caption2).foregroundStyle(.secondary)
@@ -223,7 +233,9 @@ struct ProviderCard: View {
                 }
             }
 
-            if reading?.windows.isEmpty == true {
+            if status == .noData, let reading, live.isEmpty, !reading.windows.isEmpty {
+                Text("Waiting for usage after reset").font(.caption).foregroundStyle(.secondary)
+            } else if reading?.windows.isEmpty == true, status != .out {
                 Text("\(snapshot.provider.displayName) reported no limits").font(.caption).foregroundStyle(.secondary)
             }
 
@@ -232,7 +244,14 @@ struct ProviderCard: View {
             } else if let fix = fixText(status) {
                 HStack(spacing: 6) {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
-                    Text(fix).font(.caption)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(fix).font(.caption)
+                        if let reading {
+                            Text("Last read \(DurationText.ago(reading.observedAt, now: now))")
+                                .font(.caption2).foregroundStyle(.secondary)
+                        }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
                     Spacer()
                     if snapshot.lastError == .keychainNeedsAccess {
                         Button("Allow access") {
@@ -272,12 +291,15 @@ struct ProviderCard: View {
     }
 
     func fixText(_ status: ProviderStatus) -> String? {
+        if snapshot.provider == .claude, case .rateLimited(let delay?) = snapshot.lastError,
+           let attempt = snapshot.lastAttempt {
+            let resume = attempt.addingTimeInterval(delay)
+            return "Waiting for Claude Code to renew its sign-in. Next check \(resume.formatted(date: .omitted, time: .shortened))."
+        }
+        if let error = snapshot.lastError { return error.message }
         switch status {
-        case .needsAccess: ProviderError.keychainNeedsAccess.message
-        case .error(let message), .unsupported(let message): message
-        case .stale:
-            snapshot.lastError.map { $0.message } ?? "Reading is old"
-        default: nil
+        case .stale: return "Reading is old"
+        default: return nil
         }
     }
 
@@ -289,6 +311,7 @@ struct ProviderCard: View {
     }
 
     func windowStatus(_ window: UsageWindow) -> ProviderStatus {
+        if engine.status(of: snapshot.provider) == .stale { return .stale }
         if window.limitReached { return .out }
         return StatusEvaluator.level(remaining: window.remaining, policy: engine.policy)
     }

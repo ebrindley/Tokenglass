@@ -84,6 +84,15 @@ final class CursorStub: URLProtocol, @unchecked Sendable {
         #expect(requestIDs.count == requests.count)
     }
 
+    @Test func manualRefreshDropsBothAccountCaches() async {
+        let now = Date()
+        await provider.tokens.store("placeholder", expiresAt: now.addingTimeInterval(3600))
+        await provider.plans.store("old", for: "cycle")
+        await provider.forgetCachedDetails()
+        #expect(await provider.tokens.valid(now: now) == nil)
+        #expect(await provider.plans.name(for: "cycle") == nil)
+    }
+
     @Test func keyExchangeKeepsItsOwnIdentity() async throws {
         CursorStub.reset(status: 200)
         _ = try await provider.exchange(apiKey: "placeholder")

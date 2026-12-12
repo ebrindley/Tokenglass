@@ -30,7 +30,10 @@ public struct CursorProvider: UsageProvider {
         return URLSession(configuration: configuration)
     }()
 
-    public func forgetCachedDetails() async { await plans.clear() }
+    public func forgetCachedDetails() async {
+        await tokens.clear()
+        await plans.clear()
+    }
 
     static let base = URL(string: "https://api2.cursor.sh")!
 

@@ -29,46 +29,54 @@ enum JSONLineRPC {
         // Set on this pipe only: ignoring SIGPIPE process-wide would pass on to the child.
         let input = stdin.fileHandleForWriting
         _ = fcntl(input.fileDescriptor, F_SETNOSIGPIPE, 1)
-        let payload = requests.joined(separator: "\n") + "\n"
-        do { try input.write(contentsOf: Data(payload.utf8)) } catch { throw RPCError.closedEarly }
-
         let reader = stdout.fileHandleForReading
-        return try await withThrowingTaskGroup(of: [Int: Data].self) { group in
-            group.addTask {
-                var found: [Int: Data] = [:]
-                for try await line in reader.bytes.lines {
-                    let data = Data(line.utf8)
-                    guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                          let id = object["id"] as? Int, ids.contains(id) else { continue }
-                    found[id] = data
-                    if found.count == ids.count { return found }
-                }
-                throw RPCError.closedEarly
-            }
-            group.addTask {
-                try await Task.sleep(for: timeout)
-                throw RPCError.timedOut
-            }
-            // Stop the child before leaving the group: its exit closes stdout, which ends the
-            // reader task that the group otherwise waits for.
-            do {
-                guard let first = try await group.next() else { throw RPCError.closedEarly }
-                stop(process, stdin)
-                group.cancelAll()
-                return first
-            } catch {
-                stop(process, stdin)
-                group.cancelAll()
-                throw error
-            }
+        for fd in [input.fileDescriptor, reader.fileDescriptor] {
+            let flags = fcntl(fd, F_GETFL)
+            guard flags >= 0, fcntl(fd, F_SETFL, flags | O_NONBLOCK) == 0 else { throw RPCError.launchFailed }
         }
+
+        // A helper may inherit stdout and keep it open after the server exits. A blocking
+        // FileHandle reader would keep the timeout's task group waiting for that helper.
+        let deadline = ContinuousClock.now.advanced(by: timeout)
+        let payload = Data((requests.joined(separator: "\n") + "\n").utf8)
+        var sent = 0
+        var buffer = [UInt8](repeating: 0, count: 16_384)
+        var pending = Data()
+        var found: [Int: Data] = [:]
+        while ContinuousClock.now < deadline {
+            try Task.checkCancellation()
+            if sent < payload.count {
+                let count = payload.withUnsafeBytes { bytes in
+                    write(input.fileDescriptor, bytes.baseAddress!.advanced(by: sent), bytes.count - sent)
+                }
+                if count > 0 { sent += count }
+                else if errno != EAGAIN && errno != EINTR { throw RPCError.closedEarly }
+            }
+            let count = read(reader.fileDescriptor, &buffer, buffer.count)
+            if count < 0 {
+                guard errno == EAGAIN || errno == EINTR else { throw RPCError.closedEarly }
+                try await Task.sleep(for: .milliseconds(10))
+                continue
+            }
+            if count > 0 { pending.append(contentsOf: buffer.prefix(count)) }
+            else { pending.append(0x0A) }
+            while let end = pending.firstIndex(of: 0x0A) {
+                let data = Data(pending[..<end])
+                pending.removeSubrange(...end)
+                guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let id = object["id"] as? Int, ids.contains(id) else { continue }
+                found[id] = data
+                if found.count == ids.count { return found }
+            }
+            if count == 0 { throw RPCError.closedEarly }
+        }
+        throw RPCError.timedOut
     }
 
     /// How long the child has to exit after SIGTERM before it is killed.
     static let killDelay: TimeInterval = 2
 
-    /// SIGTERM, then SIGKILL if the child is still running: one that ignores SIGTERM would keep
-    /// stdout open, and the reader, and so the refresh, would never finish.
+    /// A server ignoring the closed input and SIGTERM must not outlive the refresh indefinitely.
     private static func stop(_ process: Process, _ stdin: Pipe) {
         try? stdin.fileHandleForWriting.close()
         guard process.isRunning else { return }

@@ -46,6 +46,12 @@ private let ny = "America/New_York"
         #expect(reading.windows[0].resetsAt == utc("2026-12-06T20:00:00Z"))
     }
 
+    @Test func modelLimitDoesNotBlockTheWholePlan() throws {
+        let usage = try parse("Current week (all models): 27% used\nCurrent week (Sonnet): 100% used")
+        #expect(usage.windows.map(\.affectsProviderStatus) == [true, false])
+        #expect(usage.windows.last?.limitReached == true)
+    }
+
     @Test func unknownLineFailsTheWholeReading() {
         #expect(throws: ClaudeDecoder.ParseError.self) {
             try parse("Current week (all models): 27% used\nSomething new: here\n")
@@ -97,8 +103,8 @@ private let ny = "America/New_York"
     @Test func midnightBoundary() {
         // 23:59 on Dec 5 in New York: midnight is a minute away.
         #expect(parse("12am (\(ny))", at: "2026-12-06T04:59:00Z") == utc("2026-12-06T05:00:00Z"))
-        // One second past midnight: the next one is a day later.
-        #expect(parse("12am (\(ny))", at: "2026-12-06T05:00:01Z") == utc("2026-12-07T05:00:00Z"))
+        #expect(parse("12am (\(ny))", at: "2026-12-06T05:00:01Z") == utc("2026-12-06T05:00:00Z"))
+        #expect(parse("11:59pm (\(ny))", at: "2026-12-06T05:00:01Z") == utc("2026-12-06T04:59:00Z"))
         #expect(parse("Dec 6 at 12am (\(ny))", at: "2026-12-06T04:59:00Z") == utc("2026-12-06T05:00:00Z"))
     }
 
@@ -501,14 +507,12 @@ final class Output: @unchecked Sendable {
         _ = try await setup.provider.fetch(interactive: false)
         #expect(setup.recorder.calls.count == 2)
 
-        // Inside the window the previous reading comes back untouched, with its old read time.
+        // Only the engine retains a prior reading, so an uninstall cannot resurrect it.
         setup.clock.now = utc("2026-12-06T17:50:00Z")
-        let during = try await setup.provider.fetch(interactive: false)
-        #expect(during == setup.provider.state.lastReading)
-        #expect(during.observedAt == utc("2026-12-06T17:49:59Z"))
+        await #expect(throws: ProviderError.rateLimited(retryAfter: 70 * 60)) { try await setup.provider.fetch(interactive: false) }
         #expect(first.observedAt == utc("2026-12-06T15:00:00Z"))
         setup.clock.now = utc("2026-12-06T18:59:59Z")
-        _ = try await setup.provider.fetch(interactive: false)
+        await #expect(throws: ProviderError.rateLimited(retryAfter: 1)) { try await setup.provider.fetch(interactive: false) }
         #expect(setup.recorder.calls.count == 2)
 
         setup.output.data = resultJSON(expires: "2026-12-20T00:00:00Z")

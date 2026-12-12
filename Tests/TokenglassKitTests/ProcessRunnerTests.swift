@@ -101,6 +101,20 @@ import Testing
         #expect(error != nil)
     }
 
+    @Test func helperHoldingOutputDoesNotExtendTheDeadline() async {
+        let (error, seconds) = await rpc("read line; sleep 4 & exit 0", timeout: .milliseconds(200))
+        #expect(error != nil)
+        #expect(seconds < 2)
+    }
+
+    @Test func readsPartialAndMultipleReplies() async throws {
+        let script = #"read line; printf '{"id":'; sleep 0.05; printf '1}\n{"id":2}\n'"#
+        let results = try await JSONLineRPC.run(executable: URL(fileURLWithPath: "/bin/sh"),
+                                                arguments: ["-c", script], environment: [:],
+                                                requests: ["query"], awaiting: [1, 2], timeout: .seconds(3))
+        #expect(Set(results.keys) == [1, 2])
+    }
+
     @Test func aChildIgnoringSIGTERMIsKilled() async {
         // The ignored SIGTERM carries over exec, so sleep itself is the child that must be killed.
         let (error, seconds) = await rpc("trap '' TERM; exec sleep 30", timeout: .milliseconds(300))
