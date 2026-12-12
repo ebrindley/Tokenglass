@@ -48,7 +48,7 @@ public struct ClaudeProvider: UsageProvider {
         if state.pausedUntil(key: version, now: now) != nil { throw .unsupported(Self.pausedMessage) }
         if let resume = state.renewalDeferral(now: now) {
             // Claude Code may be renewing its sign-in; running it now could race that renewal.
-            if let previous = state.lastReading { return previous }
+            // The engine keeps its last reading and can show why a new one is unavailable.
             throw .rateLimited(retryAfter: resume.timeIntervalSince(now))
         }
 
@@ -80,7 +80,6 @@ public struct ClaudeProvider: UsageProvider {
             } catch {
                 throw .failed("Unexpected Claude response")
             }
-            state.accept(reading)
             return reading
         case .signedOut:
             throw .signedOut(for: .claude)
@@ -270,7 +269,9 @@ public enum ClaudeDecoder {
                 id = "\(id)-\(n)"
             }
             let reset = match.output.3.flatMap { ClaudeResetTime.parse(String($0), now: now) }
-            windows.append(.fromUsedPercent(id: id, label: label, usedPercent: used, resetsAt: reset, limitReached: used >= 100))
+            let scoped = label.hasPrefix("Weekly, ") && label.lowercased() != "weekly, all models"
+            windows.append(.fromUsedPercent(id: id, label: label, usedPercent: used, resetsAt: reset,
+                                            limitReached: used >= 100, affectsProviderStatus: !scoped))
         }
         guard !windows.isEmpty else { throw ParseError() }
         return UsageReading(provider: .claude, planName: planName, observedAt: now, windows: windows)
@@ -347,12 +348,11 @@ enum ClaudeResetTime {
                 .min()
         }
 
-        // Time only: the next occurrence.
+        // A minute-precision reset may have passed while the CLI was answering.
         let today = calendar.dateComponents([.year, .month, .day], from: now)
-        guard let tomorrow = calendar.date(byAdding: .day, value: 1, to: now) else { return nil }
-        let next = calendar.dateComponents([.year, .month, .day], from: tomorrow)
-        return [today, next]
+        let adjacent = [-1, 1].compactMap { calendar.date(byAdding: .day, value: $0, to: now) }
+        return ([today] + adjacent.map { calendar.dateComponents([.year, .month, .day], from: $0) })
             .compactMap { moment($0.year!, $0.month!, $0.day!) }
-            .first { $0 >= now }
+            .filter { $0 >= now.addingTimeInterval(-90) }.min()
     }
 }

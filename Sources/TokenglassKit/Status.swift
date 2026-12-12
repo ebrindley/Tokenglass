@@ -120,10 +120,10 @@ public enum StatusEvaluator {
         if age > policy.refreshInterval * policy.staleAfterIntervals { return .stale }
 
         let windows = statusWindows(observation, now: now)
-        let isOut = (observation.blocked && windows.count == observation.windows.filter(\.affectsProviderStatus).count)
-            || windows.contains { $0.limitReached }
-        if isOut { return .out }
-
+        if observation.accountBlocked || windows.contains(where: \.limitReached) { return .out }
+        // An empty or model-only report is valid. A previously reported plan limit that
+        // has reset is unknown until the next reading.
+        if windows.isEmpty, observation.windows.contains(where: \.affectsProviderStatus) { return .noData }
         return level(remaining: windows.compactMap(\.remaining).min(), policy: policy)
     }
 
@@ -160,31 +160,32 @@ public struct OverallStatus: Sendable, Equatable {
     }
 
     public static func compute(_ snapshots: [ProviderSnapshot], now: Date, policy: StatusPolicy) -> OverallStatus {
-        var best: (snapshot: ProviderSnapshot, status: ProviderStatus, remaining: Double)?
+        var best: (snapshot: ProviderSnapshot, status: ProviderStatus, remaining: Double?, hasUsage: Bool)?
         var lowest: Double?
         for snapshot in snapshots where snapshot.available {
             let status = StatusEvaluator.status(of: snapshot, now: now, policy: policy)
             let remaining = snapshot.observation
-                .map { StatusEvaluator.statusWindows($0, now: now).compactMap(\.remaining).min() ?? 1 } ?? 1
-            if snapshot.observation != nil { lowest = min(lowest ?? 1, remaining) }
+                .flatMap { StatusEvaluator.statusWindows($0, now: now).compactMap(\.remaining).min() }
+            if let remaining, status.isWorking { lowest = min(lowest ?? 1, remaining) }
             // A provider with live numbers outranks any problem, so one failing card does not hide
             // the others' usage; problems drive the icon only when nothing is working.
+            let hasUsage = status.isWorking && (remaining != nil || status == .out)
             let outranks = best.map { current in
-                status.isWorking != current.status.isWorking ? status.isWorking
+                hasUsage != current.hasUsage ? hasUsage
                     : status.severity > current.status.severity
-                        || (status.severity == current.status.severity && remaining < current.remaining)
+                        || (status.severity == current.status.severity && (remaining ?? 1) < (current.remaining ?? 1))
             } ?? true
-            if outranks { best = (snapshot, status, remaining) }
+            if outranks { best = (snapshot, status, remaining, hasUsage) }
         }
         guard let best else { return OverallStatus(status: .noData, focus: nil, lowestRemaining: nil, resetsAt: nil) }
         var resetsAt: Date?
-        if best.status == .out, let observation = best.snapshot.observation {
+        if best.status == .out, let observation = best.snapshot.observation, !observation.accountBlocked {
             let windows = StatusEvaluator.statusWindows(observation, now: now)
             let blocking = windows.filter { $0.limitReached || ($0.remaining ?? 1) <= 0 }
-            resetsAt = (blocking.isEmpty ? windows : blocking).compactMap(\.resetsAt).min()
+            resetsAt = blocking.compactMap(\.resetsAt).min()
         }
         return OverallStatus(status: best.status, focus: best.snapshot.provider, lowestRemaining: lowest, resetsAt: resetsAt,
-                             focusRemaining: best.snapshot.observation == nil ? nil : best.remaining)
+                             focusRemaining: best.remaining)
     }
 }
 

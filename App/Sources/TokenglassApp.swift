@@ -48,6 +48,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 guard let self else { return }
                 Prefs.apply(to: self.engine)
                 self.statusItem?.refreshImage()
+                self.notifier?.check()
             }
         }
 
@@ -60,15 +61,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             MainActor.assumeIsolated {
                 self?.engine.paused = false
                 self?.engine.refreshAll(reason: .wake)
+                self?.statusItem?.refreshImage()
             }
         }
 
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.engine.refreshAll(reason: .wake)
+                self?.statusItem?.refreshImage()
+                self?.notifier?.check()
                 AppUpdates.shared.checkIfDue()
             }
         }
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        notifier?.check()
     }
 
     /// Opening the app again (from Finder or Spotlight) while it runs shows the menu.

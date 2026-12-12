@@ -150,6 +150,11 @@ public struct UsageReading: Sendable, Equatable {
     public var windows: [UsageWindow]
     /// The source confirms ordinary use is blocked (not just a window at 0%).
     public var blocked: Bool
+    /// A spending cap can remain in force even after a quota window resets.
+    var spendCapped = false
+    var accountBlocked: Bool {
+        spendCapped || (blocked && !windows.contains { $0.affectsProviderStatus && $0.limitReached })
+    }
     /// Lines shown on the card under the bars, such as limit resets and a credit balance.
     public var lines: [String]
     /// Extra detail lines for the expanded card.

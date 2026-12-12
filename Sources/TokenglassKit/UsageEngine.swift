@@ -23,7 +23,16 @@ public enum Backoff {
 public final class UsageEngine {
     public private(set) var snapshots: [ProviderID: ProviderSnapshot] = [:]
     public private(set) var refreshing: Set<ProviderID> = []
-    public var policy: StatusPolicy
+    public var policy: StatusPolicy {
+        didSet {
+            guard policy.refreshInterval < oldValue.refreshInterval else { return }
+            for (id, snapshot) in snapshots where failures[id, default: 0] == 0 {
+                if let observed = snapshot.observation?.observedAt {
+                    nextDue[id] = min(nextDue[id] ?? .distantPast, observed.addingTimeInterval(policy.refreshInterval))
+                }
+            }
+        }
+    }
     public var enabled: Set<ProviderID>
     /// Where each provider's card appears.
     public var order: [ProviderID]
@@ -33,7 +42,8 @@ public final class UsageEngine {
     @ObservationIgnored private var failures: [ProviderID: Int] = [:]
     /// Bumped when a tool is uninstalled, so a fetch that started before then is ignored.
     @ObservationIgnored private var generation: [ProviderID: Int] = [:]
-    @ObservationIgnored private var lastBurst: Date?
+    @ObservationIgnored private var lastBurst: [ProviderID: Date] = [:]
+    @ObservationIgnored private var pending: [ProviderID: (interactive: Bool, forget: Bool)] = [:]
     @ObservationIgnored private var loop: Task<Void, Never>?
     /// Minimum gap between menu-open / wake refreshes.
     @ObservationIgnored public var burstCooldown: TimeInterval = 60
@@ -130,21 +140,22 @@ public final class UsageEngine {
         let now = clock()
         switch reason {
         case .menuOpened, .wake:
-            if let lastBurst, now.timeIntervalSince(lastBurst) < burstCooldown { return }
-            lastBurst = now
             for id in ProviderID.allCases where enabled.contains(id) {
+                let due = (nextDue[id] ?? .distantPast) <= now
+                if !due, let last = lastBurst[id], now.timeIntervalSince(last) < burstCooldown { continue }
                 // A sign-in problem is usually fixed by the user meanwhile, so retry it too.
                 var signedOut = false
                 if case .signedOut = snapshots[id]?.lastError { signedOut = true }
                 let observed = snapshots[id]?.observation?.observedAt ?? .distantPast
-                if !signedOut, now.timeIntervalSince(observed) < freshFor { continue }
-                if (failures[id] ?? 0) == 0 || signedOut || (nextDue[id] ?? .distantPast) <= now {
-                    refresh(id, interactive: false)
+                if !due, !signedOut, now.timeIntervalSince(observed) < freshFor { continue }
+                if due || signedOut || (failures[id] ?? 0) == 0 {
+                    refresh(id, interactive: false, reason: reason)
                 }
             }
         case .manual:
-            lastBurst = now
-            for id in ProviderID.allCases where enabled.contains(id) { refresh(id, interactive: false, forget: true) }
+            for id in ProviderID.allCases where enabled.contains(id) {
+                refresh(id, interactive: false, forget: true, reason: reason)
+            }
         case .scheduled:
             refreshDue()
         }
@@ -179,29 +190,48 @@ public final class UsageEngine {
             // `apply` then drops its result.
             generation[id, default: 0] += 1
             snapshots[id] = ProviderSnapshot(provider: id, available: false, desktopApp: desktopApp)
+            pending[id] = nil
+            lastBurst[id] = nil
             failures[id] = nil
             nextDue[id] = nil
         }
         return available
     }
 
-    func refresh(_ id: ProviderID, interactive: Bool, forget: Bool = false) {
-        guard let provider = providers[id], !refreshing.contains(id) else { return }
-        guard syncInstallation(id) else { return }
+    func refresh(_ id: ProviderID, interactive: Bool, forget: Bool = false, reason: RefreshReason = .scheduled) {
+        guard let provider = providers[id], enabled.contains(id), syncInstallation(id) else { return }
+        if refreshing.contains(id) {
+            // Coalesce clicks without giving a background poll permission to prompt.
+            if interactive || forget {
+                let earlier = pending[id]
+                pending[id] = (interactive || earlier?.interactive == true, forget || earlier?.forget == true)
+            }
+            return
+        }
         refreshing.insert(id)
-        snapshots[id]?.lastAttempt = clock()
+        let now = clock()
+        if reason != .scheduled { lastBurst[id] = now }
+        snapshots[id]?.lastAttempt = now
         let started = generation[id, default: 0]
         Task { [weak self] in
             if forget { await provider.forgetCachedDetails() }
             let result: Result<UsageReading, ProviderError>
             do throws(ProviderError) { result = .success(try await provider.fetch(interactive: interactive)) }
             catch { result = .failure(error) }
-            self?.apply(result, to: id, generation: started)
+            self?.apply(result, to: id, generation: started, reason: reason)
         }
     }
 
-    func apply(_ result: Result<UsageReading, ProviderError>, to id: ProviderID, generation started: Int? = nil) {
+    func apply(_ result: Result<UsageReading, ProviderError>, to id: ProviderID, generation started: Int? = nil,
+               reason: RefreshReason = .scheduled) {
         refreshing.remove(id)
+        // Uninstall clears queued work. Any click still pending belongs to the current install,
+        // even if the finishing request was started by an earlier one.
+        defer {
+            if let followUp = pending.removeValue(forKey: id), !paused, enabled.contains(id) {
+                refresh(id, interactive: followUp.interactive, forget: followUp.forget, reason: .manual)
+            }
+        }
         if let started, started != generation[id, default: 0] { return }
         guard snapshots[id]?.available == true else { return }
         let now = clock()
@@ -211,7 +241,9 @@ public final class UsageEngine {
             snapshots[id]?.observation = observation
             snapshots[id]?.lastError = nil
             failures[id] = 0
-            nextDue[id] = now.addingTimeInterval(policy.refreshInterval)
+            // A reset invalidates the old number even if the last read was only seconds ago.
+            let reset = observation.windows.compactMap(\.resetsAt).filter { $0 > observation.observedAt }.min()
+            nextDue[id] = min(now.addingTimeInterval(policy.refreshInterval), reset ?? .distantFuture)
         case .failure(let error):
             log.notice("\(id.rawValue, privacy: .public) failed")
             // Keep the last good reading; the status turns stale as it ages.
@@ -220,7 +252,11 @@ public final class UsageEngine {
             failures[id] = count
             var retryAfter: TimeInterval?
             if case .rateLimited(let seconds) = error { retryAfter = seconds }
-            nextDue[id] = now.addingTimeInterval(Backoff.delay(failures: count, interval: policy.refreshInterval, retryAfter: retryAfter))
+            var delay = Backoff.delay(failures: count, interval: policy.refreshInterval, retryAfter: retryAfter)
+            // Networking may still be coming up on wake. Allow one early retry of a failed read.
+            if reason == .wake, count == 1, case .failed = error { delay = min(delay, 15) }
+            if id == .claude, let retryAfter { delay = retryAfter }
+            nextDue[id] = now.addingTimeInterval(delay)
         }
     }
 }

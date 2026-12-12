@@ -55,6 +55,8 @@ public enum AntigravityDecoder {
         let groups = data?["groups"] as? [[String: Any]] ?? []
         // Reset times arrive in UTC; the card converts them to the user's time zone.
         let iso = ISO8601DateFormatter()
+        let precise = ISO8601DateFormatter()
+        precise.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         var windows: [UsageWindow] = []
         for group in groups {
             let groupLabel = group["name"] as? String ?? ""
@@ -63,7 +65,9 @@ public enum AntigravityDecoder {
                 guard let fraction = (bucket["remaining_fraction"] as? NSNumber)?.doubleValue else { continue }
                 let window = (bucket["window"] as? String) == "5h" ? "5h limit" : "Weekly limit"
                 // An unused group reports the epoch as its reset time.
-                let reset = (bucket["reset_time"] as? String).flatMap(iso.date(from:)).flatMap { $0.timeIntervalSince1970 > 0 ? $0 : nil }
+                let reset = (bucket["reset_time"] as? String)
+                    .flatMap { precise.date(from: $0) ?? iso.date(from: $0) }
+                    .flatMap { $0.timeIntervalSince1970 > 0 ? $0 : nil }
                 buckets.append(UsageWindow(
                     id: bucket["id"] as? String ?? "\(groupLabel)-\(window)",
                     label: window, remaining: fraction, resetsAt: reset, limitReached: fraction <= 0

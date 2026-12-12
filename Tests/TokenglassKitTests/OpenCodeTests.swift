@@ -64,15 +64,16 @@ final class OpenCodeStub: URLProtocol, @unchecked Sendable {
     }
 
     @Test func onlyAStartedFiveHourWindowHasACountdown() throws {
-        func windows(fiveHourResetIn seconds: TimeInterval) throws -> [UsageWindow] {
+        func windows(fiveHourResetIn seconds: TimeInterval, used: Int = 0) throws -> [UsageWindow] {
             let stamp = { ISO8601DateFormatter().string(from: Self.now.addingTimeInterval($0)) }
             let json = Data("""
-                {"usage":{"rolling":{"status":"ok","percent":0,"resetsAt":"\(stamp(seconds))"},
+                {"usage":{"rolling":{"status":"ok","percent":\(used),"resetsAt":"\(stamp(seconds))"},
                 "weekly":{"status":"ok","percent":0,"resetsAt":"\(stamp(5 * 86_400))"},
                 "monthly":{"status":"ok","percent":0,"resetsAt":"\(stamp(20 * 86_400))"}}}
                 """.utf8)
             return try OpenCodeDecoder.observation(usageJSON: json, now: Self.now).windows
         }
+        #expect(try windows(fiveHourResetIn: 17940, used: 5)[1].resetsAt == Self.now.addingTimeInterval(17940))
         let unstarted = try windows(fiveHourResetIn: 5 * 3_600)
         #expect(unstarted[1].resetsAt == nil)
         #expect(unstarted[0].resetsAt != nil && unstarted[2].resetsAt != nil)

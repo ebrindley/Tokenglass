@@ -9,7 +9,12 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let popover = NSPopover()
     private var timer: Timer?
-    private var lastSignature = ""
+    private struct Display: Equatable {
+        let provider: ProviderID?
+        let status: ProviderStatus
+        let title: String
+    }
+    private var lastDisplay: Display?
 
     init(engine: UsageEngine) {
         self.engine = engine
@@ -46,6 +51,7 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
     func show() {
         guard let button = item.button, !popover.isShown else { return }
         engine.refreshAll(reason: .menuOpened)
+        render()
         NSApp.activate()
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         popover.contentViewController?.view.window?.makeKey()
@@ -66,16 +72,16 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         let now = Date()
         let overall = engine.overall
         let showPercent = UserDefaults.standard.object(forKey: Prefs.showPercent) as? Bool ?? true
-        let countdown = overall.resetsAt.map { DurationText.compact(until: $0, now: now) } ?? ""
-        let signature = "\(overall.status.severity)\(overall.focus?.rawValue ?? "")\(Int((overall.focusRemaining ?? -1) * 100))\(countdown)\(showPercent)"
-        guard signature != lastSignature else { return }
-        lastSignature = signature
-        guard let button = item.button else { return }
+        let text = HourglassIcons.menuBarText(overall: overall, showPercent: showPercent, now: now)
+        let display = Display(provider: overall.focus, status: overall.status, title: text ?? "")
+        guard display != lastDisplay, let button = item.button else { return }
+        lastDisplay = display
+        button.setAccessibilityLabel(HourglassIcons.accessibilityLabel(overall: overall, text: text))
         button.image = HourglassIcons.menuBarGlyph(overall: overall)
         button.imagePosition = .imageLeading
         button.font = HourglassIcons.font
         // A leading space sets the text off from the logo.
-        let title = HourglassIcons.menuBarText(overall: overall, showPercent: showPercent, now: now).map { " \($0)" } ?? ""
+        let title = text.map { " \($0)" } ?? ""
         // Amber when low, red when nearly out or out; otherwise the plain title, which the menu bar
         // draws in its own text colour.
         if let color = StatusPalette.text(overall.status) {

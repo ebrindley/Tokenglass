@@ -27,6 +27,8 @@ private final class StubProvider: UsageProvider, @unchecked Sendable {
     private var _result: Result<UsageReading, ProviderError>
     private var _gate: Gate?
     private var _fetches = 0
+    private var _interactive = false
+    var interactive: Bool { lock.withLock { _interactive } }
 
     init(_ id: ProviderID, result: Result<UsageReading, ProviderError>) {
         self.id = id
@@ -58,7 +60,11 @@ private final class StubProvider: UsageProvider, @unchecked Sendable {
     func hasDesktopApp() -> Bool { desktopApp }
 
     func fetch(interactive: Bool) async throws(ProviderError) -> UsageReading {
-        let (result, gate) = lock.withLock { _fetches += 1; return (_result, _gate) }
+        let (result, gate) = lock.withLock {
+            _fetches += 1
+            _interactive = interactive
+            return (_result, _gate)
+        }
         await gate?.wait()
         return try result.get()
     }
@@ -163,13 +169,15 @@ private func settle(_ condition: @MainActor () -> Bool) async {
         engine.recheckInstallation()
         #expect(engine.snapshots[.claude]?.available == true)
 
-        // The old fetch still holds the slot, so the reinstall does not start a second one beside it.
+        // A click after reinstall must wait for the old request and read the new installation.
+        stub.result = .success(reading(.claude, remaining: 0.8))
         engine.refreshAll(reason: .manual)
         #expect(stub.fetches == 1)
 
         await gate.open()
-        try? await Task.sleep(for: .milliseconds(200))
-        #expect(engine.snapshots[.claude]?.observation == nil, "the old install's result must not come back")
+        await settle { engine.refreshing.isEmpty }
+        #expect(stub.fetches == 2)
+        #expect(engine.snapshots[.claude]?.observation?.windows.first?.remaining == 0.8)
         #expect(engine.snapshots[.claude]?.lastError == nil)
         #expect(!engine.refreshing.contains(.claude))
     }
@@ -211,6 +219,70 @@ private func settle(_ condition: @MainActor () -> Bool) async {
         engine.refreshAll(reason: .manual)
         await settle { stub.fetches == 1 }
         #expect(stub.forgets == 1)
+    }
+
+    @Test func skippedOpenDoesNotBlockTheNextRead() async {
+        let start = Date()
+        let time = TestClock(start)
+        let stub = StubProvider(.codex, result: .success(reading(.codex)))
+        let engine = UsageEngine(providers: [stub], clock: { time.now })
+        var sample = reading(.codex)
+        sample.observedAt = start
+        engine.apply(.success(sample), to: .codex)
+        time.now = start.addingTimeInterval(119)
+        engine.refreshAll(reason: .menuOpened)
+        #expect(engine.refreshing.isEmpty)
+        time.now = start.addingTimeInterval(121)
+        engine.refreshAll(reason: .menuOpened)
+        await settle { stub.fetches == 1 }
+        #expect(stub.fetches == 1)
+    }
+
+    @Test func resetOrShorterIntervalBringsTheNextReadForward() {
+        let start = Date()
+        let time = TestClock(start)
+        for reset in [true, false] {
+            let stub = StubProvider(.codex, result: .success(reading(.codex)))
+            time.now = start
+            let engine = UsageEngine(providers: [stub], policy: .init(refreshInterval: 1800), clock: { time.now })
+            var sample = reading(.codex)
+            sample.observedAt = start
+            if reset { sample.windows[0].resetsAt = start.addingTimeInterval(30) }
+            engine.apply(.success(sample), to: .codex)
+            if !reset { engine.policy.refreshInterval = 120 }
+            time.now = start.addingTimeInterval(reset ? 30 : 120)
+            engine.refreshDue()
+            #expect(engine.refreshing.contains(.codex))
+        }
+    }
+
+    @Test func wakeFailureGetsOneEarlyRetryButRateLimitsWait() {
+        let start = Date()
+        let time = TestClock(start)
+        let a = StubProvider(.cursor, result: .success(reading(.cursor)))
+        let b = StubProvider(.openCode, result: .success(reading(.openCode)))
+        let engine = UsageEngine(providers: [a, b], clock: { time.now })
+        engine.apply(.failure(.failed("offline")), to: .cursor, reason: .wake)
+        engine.apply(.failure(.rateLimited(retryAfter: 900)), to: .openCode, reason: .wake)
+        engine.policy.refreshInterval = 120
+        time.now = start.addingTimeInterval(15)
+        engine.refreshDue()
+        #expect(engine.refreshing == [.cursor])
+    }
+
+    @Test func pendingClicksMergeIntoOneInteractiveReread() async {
+        let stub = StubProvider(.cursor, result: .success(reading(.cursor)))
+        let gate = Gate()
+        stub.gate = gate
+        let engine = UsageEngine(providers: [stub])
+        engine.refreshDue()
+        await settle { stub.fetches == 1 }
+        engine.refreshAll(reason: .manual)
+        engine.allowAccess(.cursor)
+        engine.refreshAll(reason: .manual)
+        await gate.open()
+        await settle { engine.refreshing.isEmpty }
+        #expect(stub.fetches == 2 && stub.forgets == 1 && stub.interactive)
     }
 
     @Test func lockedScreenWaitsForUnlockOrMenu() async {

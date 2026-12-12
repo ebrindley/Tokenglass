@@ -36,7 +36,26 @@ import Testing
 
     @Test func passedResetClearsOut() {
         let past = snapshot(remaining: [0.0], blocked: true, reached: true, resetIn: -10)
-        #expect(StatusEvaluator.status(of: past, now: now, policy: policy) == .ok)
+        let status = OverallStatus.compute([past], now: now, policy: policy)
+        #expect(status.status == .noData)
+        #expect(status.focusRemaining == nil)
+        let problem = snapshot(.cursor, remaining: [], error: .signedOut(for: .cursor))
+        #expect(OverallStatus.compute([past, problem], now: now, policy: policy).focus == .cursor)
+    }
+
+    @Test func emptyOrScopedReportIsValidWithoutInventingAPlanPercent() {
+        let empty = snapshot(remaining: [])
+        var scoped = snapshot(remaining: [0])
+        scoped.observation?.windows[0].affectsProviderStatus = false
+        let problem = snapshot(.cursor, remaining: [], error: .signedOut(for: .cursor))
+        let unused = snapshot(.codex, remaining: [1])
+        for sample in [empty, scoped] {
+            let overall = OverallStatus.compute([sample], now: now, policy: policy)
+            #expect(overall.status == .ok)
+            #expect(overall.focusRemaining == nil)
+            #expect(OverallStatus.compute([sample, problem], now: now, policy: policy).focus == .cursor)
+            #expect(OverallStatus.compute([sample, unused], now: now, policy: policy).focus == .codex)
+        }
     }
 
     @Test func staleAfterThreeIntervals() {

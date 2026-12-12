@@ -24,7 +24,8 @@ func fixture(_ name: String, extension ext: String = "json") throws -> Data {
 
     @Test func blockedPlusAccountIsOutAndClampsOverHundred() throws {
         let account = Data(#"{"account":{"type":"chatgpt","planType":"plus"}}"#.utf8)
-        let obs = try CodexDecoder.observation(account: account, rateLimits: fixture("codex-ratelimits-plus-out"), now: Date())
+        let now = Date(timeIntervalSince1970: 1_796_999_900)
+        let obs = try CodexDecoder.observation(account: account, rateLimits: fixture("codex-ratelimits-plus-out"), now: now)
         #expect(obs.planName == "ChatGPT Plus")
         #expect(obs.blocked)
         // Weekly is the bar; the 5-hour limit is a line under it and still blocks.
@@ -34,7 +35,32 @@ func fixture(_ name: String, extension ext: String = "json") throws -> Data {
         #expect(obs.windows[1].limitReached)
         #expect(!obs.windows[0].limitReached)
         let snapshot = ProviderSnapshot(provider: .codex, available: true, observation: obs)
-        #expect(StatusEvaluator.status(of: snapshot, now: Date(), policy: .default) == .out)
+        #expect(StatusEvaluator.status(of: snapshot, now: now, policy: .default) == .out)
+    }
+
+    @Test func namedLimitDoesNotBlockOrdinaryUsage() throws {
+        let data = Data("""
+        {"ordinaryUsageAllowed":true,"rateLimitsByLimitId":{
+          "codex":{"primary":{"usedPercent":28}},
+          "codex.models":{"rateLimitReachedType":"primary","primary":{"windowDurationMins":300,"usedPercent":100},
+                          "secondary":{"windowDurationMins":10080,"usedPercent":45}},
+          "codex.other":{"primary":{"windowDurationMins":300,"usedPercent":50},
+                         "secondary":{"windowDurationMins":10080,"usedPercent":30}}
+        }}
+        """.utf8)
+        let obs = try CodexDecoder.observation(account: fixture("codex-account"), rateLimits: data, now: Date())
+        #expect(!obs.blocked)
+        #expect(obs.mostConstrained?.id == "codex.primary")
+        #expect(obs.windows.last?.display == .companion(of: "codex.other.secondary"))
+    }
+
+    @Test func spendingCapSurvivesAQuotaReset() throws {
+        let now = Date(timeIntervalSince1970: 1_797_000_000)
+        let data = Data(#"{"rateLimits":{"spendControlReached":true,"primary":{"usedPercent":25,"resetsAt":1797000001}}}"#.utf8)
+        let obs = try CodexDecoder.observation(account: fixture("codex-account"), rateLimits: data, now: now)
+        let snapshot = ProviderSnapshot(provider: .codex, available: true, observation: obs)
+        #expect(OverallStatus.compute([snapshot], now: now, policy: .default).resetsAt == nil)
+        #expect(StatusEvaluator.status(of: snapshot, now: now.addingTimeInterval(2), policy: .default) == .out)
     }
 
     @Test func unknownPlanTypeIsCapitalized() {
@@ -154,6 +180,17 @@ func fixture(_ name: String, extension ext: String = "json") throws -> Data {
         // An unused group reports the epoch; that is no reset time.
         #expect(obs.windows[2].resetsAt == nil)
         #expect(obs.windows[2].remaining == 1)
+    }
+
+    @Test func fractionalResetKeepsItsDeadline() throws {
+        let data = Data("""
+        {"status":"SUCCESS","command":{"data":{"groups":[{"buckets":[
+          {"window":"5h","remaining_fraction":0,"reset_time":"2026-12-11T14:40:00.500Z"}
+        ]}]}}}
+        """.utf8)
+        let now = Date(timeIntervalSince1970: 1_797_000_000)
+        let obs = try AntigravityDecoder.observation(usageJSON: data, planName: nil, now: now)
+        #expect(obs.windows.first?.resetsAt == now.addingTimeInterval(0.5))
     }
 
     @Test func weeklyIsTheBarWhicheverHasLessLeft() {
