@@ -35,6 +35,10 @@ public enum ProviderID: String, Codable, CaseIterable, Sendable, Identifiable {
         }
     }
 
+    /// Every limit it reports is monthly. The menu bar compares weekly limits among providers
+    /// that are fine, so a monthly share leads only when no weekly one is there.
+    var monthlyOnly: Bool { self == .cursor }
+
     /// Desktop apps from the same vendor. They do not give Tokenglass a usage source,
     /// but they tell the empty states to point at the command-line tool instead.
     var desktopBundleIDs: [String] {

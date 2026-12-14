@@ -147,6 +147,89 @@ import Testing
         #expect(problemsOnly.focus == .cursor)
     }
 
+    func window(_ id: String, used: Double, display: UsageWindow.Display = .bar, resetIn: TimeInterval = 3_600,
+                reached: Bool = false, affectsStatus: Bool = true) -> UsageWindow {
+        .fromUsedPercent(id: id, label: id, usedPercent: used, resetsAt: now.addingTimeInterval(resetIn), limitReached: reached,
+                         display: display, affectsProviderStatus: affectsStatus)
+    }
+
+    func reading(_ id: ProviderID, _ windows: [UsageWindow]) -> UsageReading {
+        UsageReading(provider: id, planName: nil, observedAt: now, windows: windows)
+    }
+
+    func provider(_ id: ProviderID, _ windows: [UsageWindow]) -> ProviderSnapshot {
+        ProviderSnapshot(provider: id, available: true, observation: reading(id, windows))
+    }
+
+    func headline(_ reading: UsageReading, policy: StatusPolicy = .default) -> String? {
+        StatusEvaluator.headlineWindow(reading, now: now, policy: policy)?.id
+    }
+
+    @Test func theHeadlineIsTheMostUsedBar() {
+        // Half the month is used but none of the week.
+        #expect(headline(reading(.openCode, [window("weekly", used: 0), window("rolling", used: 40, display: .companion(of: "weekly")),
+                                             window("monthly", used: 50, display: .companion(of: "weekly"))])) == "weekly")
+        #expect(headline(reading(.antigravity, [window("a", used: 20), window("b", used: 45),
+                                                window("fable", used: 90, affectsStatus: false)])) == "b")
+        #expect(headline(reading(.claude, [window("weekly", used: 50, resetIn: -60)])) == nil)
+    }
+
+    @Test func aLineTakesOverOnceItWarnsOrIsReached() {
+        func claude(fiveHour used: Double, reached: Bool = false) -> UsageReading {
+            reading(.claude, [window("weekly", used: 30), window("5h", used: used, display: .companion(of: "weekly"), reached: reached)])
+        }
+        #expect(headline(claude(fiveHour: 74)) == "weekly")
+        #expect(headline(claude(fiveHour: 75)) == "5h")
+        // 74.6% shows as 75%, so it warns like 75% does.
+        #expect(headline(claude(fiveHour: 74.6)) == "5h")
+        #expect(headline(claude(fiveHour: 60), policy: StatusPolicy(lowThreshold: 0.5)) == "5h")
+        #expect(headline(claude(fiveHour: 100, reached: true)) == "5h")
+        // Only a line more used than the bar takes over; a tie stays on the bar.
+        #expect(headline(reading(.claude, [window("weekly", used: 80), window("5h", used: 80, display: .companion(of: "weekly"))])) == "weekly")
+    }
+
+    @Test func aLineWhoseBarHasResetCountsAsABar() {
+        // Group a's week has reset, so its 5-hour line stands alone and is more used than group b's week.
+        #expect(headline(reading(.antigravity, [window("a", used: 90, resetIn: -60), window("a5h", used: 60, display: .companion(of: "a")),
+                                                window("b", used: 20)])) == "a5h")
+    }
+
+    @Test func theMenuBarComparesWeeklyLimits() {
+        func openCode(monthly used: Double) -> ProviderSnapshot {
+            provider(.openCode, [window("weekly", used: 0), window("monthly", used: used, display: .companion(of: "weekly"))])
+        }
+        let codex = provider(.codex, [window("weekly", used: 25), window("5h", used: 62.5, display: .companion(of: "weekly"))])
+
+        let quiet = OverallStatus.compute([openCode(monthly: 50), codex], now: now, policy: policy)
+        #expect(quiet.status == .ok)
+        #expect(quiet.focus == .codex)
+        #expect(quiet.focusRemaining == 0.75)
+        #expect(quiet.lowestRemaining == 0.375)
+
+        let warning = OverallStatus.compute([openCode(monthly: 75), codex], now: now, policy: policy)
+        #expect(warning.status == .low)
+        #expect(warning.focus == .openCode)
+        #expect(warning.focusRemaining == 0.25)
+    }
+
+    @Test func aMonthlyOnlyProviderLeadsWhenAloneOrWarning() {
+        func cursor(_ used: Double) -> ProviderSnapshot { provider(.cursor, [window("auto", used: used), window("api", used: 0)]) }
+        let claude = provider(.claude, [window("weekly", used: 25)])
+        #expect(OverallStatus.compute([cursor(62.5), claude], now: now, policy: policy).focus == .claude)
+        #expect(OverallStatus.compute([claude, cursor(62.5)], now: now, policy: policy).focus == .claude)
+        #expect(OverallStatus.compute([cursor(62.5)], now: now, policy: policy).focus == .cursor)
+        #expect(OverallStatus.compute([claude, cursor(87.5)], now: now, policy: policy).focus == .cursor)
+
+        // A provider with no number, because it reported no limits or they all reset since the last
+        // refresh, has no headline: it neither displaces Cursor nor shows a made-up 0%.
+        for empty in [provider(.codex, []), provider(.codex, [window("weekly", used: 50, resetIn: -60)])] {
+            let overall = OverallStatus.compute([cursor(62.5), empty], now: now, policy: policy)
+            #expect(overall.focus == .cursor)
+            #expect(overall.focusRemaining == 0.375)
+            #expect(OverallStatus.compute([empty], now: now, policy: policy).focusRemaining == nil)
+        }
+    }
+
     @Test func savedOrderIsNormalised() {
         #expect(ProviderID.ordered([]) == ProviderID.allCases)
         #expect(ProviderID.ordered(["cursor", "bogus", "codex", "cursor"]) == [.cursor, .codex, .claude, .antigravity, .openCode])
