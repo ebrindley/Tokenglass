@@ -96,6 +96,30 @@ public enum StatusEvaluator {
         liveWindows(observation, now: now).filter(\.affectsProviderStatus)
     }
 
+    /// The window behind a provider's headline number, on its card and in the menu bar: its most
+    /// used bar, which on most cards is the weekly limit. A line under a bar, such as the 5-hour or
+    /// OpenCode's monthly limit, takes over only once it is reached, or past the warning level and
+    /// more used than the bar, so a warning colour always comes with the number that caused it.
+    /// Comparing bars keeps one provider's monthly share from standing in for another's weekly one.
+    public static func headlineWindow(_ observation: UsageReading, now: Date, policy: StatusPolicy) -> UsageWindow? {
+        let counted = statusWindows(observation, now: now).filter { $0.remaining != nil || $0.limitReached }
+        // A line whose bar has reset is drawn as a bar of its own, so it counts as one.
+        let liveBars = Set(liveWindows(observation, now: now).filter { $0.display == .bar }.map(\.id))
+        func isBar(_ window: UsageWindow) -> Bool {
+            if case .companion(let parent) = window.display { return !liveBars.contains(parent) }
+            return window.display == .bar
+        }
+        func moreUsed(_ a: UsageWindow, _ b: UsageWindow) -> Bool {
+            a.limitReached != b.limitReached ? a.limitReached : (a.remaining ?? 1) < (b.remaining ?? 1)
+        }
+        let bars = counted.filter(isBar)
+        let main = (bars.isEmpty ? counted : bars).min(by: moreUsed)
+        let urgent = counted.filter { !isBar($0) && ($0.limitReached || level(remaining: $0.remaining, policy: policy) != .ok) }
+            .min(by: moreUsed)
+        if let urgent, let main, moreUsed(urgent, main) { return urgent }
+        return main
+    }
+
     public static func status(of snapshot: ProviderSnapshot, now: Date, policy: StatusPolicy) -> ProviderStatus {
         guard let observation = snapshot.observation else {
             switch snapshot.lastError {
@@ -142,13 +166,14 @@ public enum StatusEvaluator {
 /// The combined state that the menu bar and Dock icons draw.
 public struct OverallStatus: Sendable, Equatable {
     public var status: ProviderStatus
-    /// Provider that drives the icon (worst state, then least left).
+    /// Provider that drives the icon: worst state, then least left by headline number. Among
+    /// providers that are fine, one with only monthly limits leads only when no other is there.
     public var focus: ProviderID?
     /// Least remaining fraction across providers with live numbers.
     public var lowestRemaining: Double?
     /// For `.out`: the soonest reset among blocking windows of the focus provider.
     public var resetsAt: Date?
-    /// Least remaining fraction of the focus provider, so a number shown next to its logo is its own.
+    /// Share left of the focus provider's headline window, the same number its card shows.
     public var focusRemaining: Double?
 
     public init(status: ProviderStatus, focus: ProviderID?, lowestRemaining: Double?, resetsAt: Date?, focusRemaining: Double? = nil) {
@@ -164,16 +189,22 @@ public struct OverallStatus: Sendable, Equatable {
         var lowest: Double?
         for snapshot in snapshots where snapshot.available {
             let status = StatusEvaluator.status(of: snapshot, now: now, policy: policy)
-            let remaining = snapshot.observation
-                .flatMap { StatusEvaluator.statusWindows($0, now: now).compactMap(\.remaining).min() }
-            if let remaining, status.isWorking { lowest = min(lowest ?? 1, remaining) }
+            if status.isWorking,
+               let least = snapshot.observation.flatMap({ StatusEvaluator.statusWindows($0, now: now).compactMap(\.remaining).min() }) {
+                lowest = min(lowest ?? 1, least)
+            }
+            // The card's headline number; nil when the card has none either.
+            let remaining = snapshot.observation.flatMap { StatusEvaluator.headlineWindow($0, now: now, policy: policy)?.remaining }
             // A provider with live numbers outranks any problem, so one failing card does not hide
             // the others' usage; problems drive the icon only when nothing is working.
             let hasUsage = status.isWorking && (remaining != nil || status == .out)
             let outranks = best.map { current in
-                hasUsage != current.hasUsage ? hasUsage
-                    : status.severity > current.status.severity
-                        || (status.severity == current.status.severity && (remaining ?? 1) < (current.remaining ?? 1))
+                if hasUsage != current.hasUsage { return hasUsage }
+                if status.severity != current.status.severity { return status.severity > current.status.severity }
+                if status == .ok, snapshot.provider.monthlyOnly != current.snapshot.provider.monthlyOnly {
+                    return current.snapshot.provider.monthlyOnly
+                }
+                return (remaining ?? 1) < (current.remaining ?? 1)
             } ?? true
             if outranks { best = (snapshot, status, remaining, hasUsage) }
         }

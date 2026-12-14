@@ -174,12 +174,18 @@ struct ProviderCard: View {
     var body: some View {
         let status = engine.status(of: snapshot.provider)
         let reading = snapshot.observation
-        // The headline is the bars' number (the weekly limit); lines under a bar, such as the
+        // The headline is the number the menu bar shows for this provider: the bars' number (the
+        // weekly limit) unless a line under a bar has taken over. Lines under a bar, such as the
         // 5-hour limit, show their own number and still colour the card. Everything reads as
         // the share used, the way Claude, Cursor and most meters show it.
-        let counted = reading.map { StatusEvaluator.statusWindows($0, now: now) }?.filter { $0.remaining != nil } ?? []
-        let main = (counted.contains { $0.display == .bar } ? counted.filter { $0.display == .bar } : counted)
-            .min { ($0.remaining ?? 1) < ($1.remaining ?? 1) }
+        let headline = reading.flatMap { StatusEvaluator.headlineWindow($0, now: now, policy: engine.policy) }
+        let live = reading.map { StatusEvaluator.liveWindows($0, now: now) } ?? []
+        // A companion whose bar is not live (it reset earlier) is shown as a bar of its own.
+        let barIDs = Set(live.filter { $0.display == .bar }.map(\.id))
+        let bars = live.filter { window in
+            if case .companion(let parent) = window.display { return !barIDs.contains(parent) }
+            return window.display == .bar
+        }
 
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .center, spacing: 10) {
@@ -190,16 +196,21 @@ struct ProviderCard: View {
                     Text(reading?.planName ?? " ").font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
-                if let remaining = main?.remaining {
-                    // A symbol carries the warning, so the number keeps full contrast. When a limit
-                    // other than the bar's has run out, such as the 5-hour one, the headline names it.
-                    let blocker = counted.first { $0.limitReached && $0.id != main?.id }
-                    HStack(spacing: 4) {
+                if let headline, let remaining = headline.remaining {
+                    // A symbol carries the warning, so the number keeps full contrast. A headline
+                    // taken over by a line under a bar, such as the 5-hour limit, names that line
+                    // underneath, where a long name cannot crowd the number. When out, only the
+                    // line that was reached is named: a spend cap can block with no line reached.
+                    let named = !bars.contains { $0.id == headline.id } && (status != .out || headline.limitReached)
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
                         StatusSymbol(status: status).font(.callout)
-                        Text(status == .out
-                             ? blocker.map { UsedText.reached($0.label) } ?? "Limit reached"
-                             : "\(UsedText.percent(remaining)) used")
-                            .font(.title3.monospacedDigit().weight(.semibold))
+                        VStack(alignment: .trailing, spacing: 0) {
+                            Text(status == .out ? "Limit reached" : "\(UsedText.percent(remaining)) used")
+                                .font(.title3.monospacedDigit().weight(.semibold))
+                            if named {
+                                Text(headline.label).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
                     }
                 } else if status == .out {
                     Label("Limit reached", systemImage: "xmark.octagon.fill").foregroundStyle(.red)
@@ -208,13 +219,6 @@ struct ProviderCard: View {
                 }
             }
 
-            let live = reading.map { StatusEvaluator.liveWindows($0, now: now) } ?? []
-            // A companion whose bar is not live (it reset earlier) is shown as a bar of its own.
-            let barIDs = Set(live.filter { $0.display == .bar }.map(\.id))
-            let bars = live.filter { window in
-                if case .companion(let parent) = window.display { return !barIDs.contains(parent) }
-                return window.display == .bar
-            }
             ForEach(bars) { window in
                 VStack(alignment: .leading, spacing: 2) {
                     WindowRow(window: window, status: windowStatus(window), now: now,
