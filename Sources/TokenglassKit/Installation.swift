@@ -21,6 +21,11 @@ public struct DesktopApps: Sendable {
 
     public func url(bundleID: String) -> URL? { lookup(bundleID) }
 
+    /// The first installed app among the provider's bundle IDs, which are listed in order of preference.
+    public func appURL(for provider: ProviderID) -> URL? {
+        provider.desktopBundleIDs.lazy.compactMap { lookup($0) }.first
+    }
+
     public func isPresent(_ provider: ProviderID) -> Bool {
         provider.desktopBundleIDs.contains { lookup($0) != nil }
     }

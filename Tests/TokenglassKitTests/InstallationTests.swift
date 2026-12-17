@@ -89,6 +89,13 @@ private func insideHome(_ url: URL?, _ home: URL) -> Bool { url?.path.hasPrefix(
         #expect(!apps(["com.openai.chat": somewhere]).isPresent(.codex), "the ChatGPT app is not Codex")
         #expect(!DesktopApps.none.isPresent(.claude))
     }
+
+    @Test func antigravityOpensItsOwnAppBeforeTheIDE() {
+        let app = URL(fileURLWithPath: "/tmp/Antigravity.app"), ide = URL(fileURLWithPath: "/tmp/Antigravity IDE.app")
+        #expect(apps(["com.google.antigravity": app, "com.google.antigravity-ide": ide]).appURL(for: .antigravity) == app)
+        #expect(apps(["com.google.antigravity-ide": ide]).appURL(for: .antigravity) == ide)
+        #expect(DesktopApps.none.appURL(for: .antigravity) == nil)
+    }
 }
 
 @Suite struct CodexInstallationTests {

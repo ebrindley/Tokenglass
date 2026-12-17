@@ -21,7 +21,8 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         super.init()
         popover.behavior = .transient
         popover.delegate = self
-        popover.contentViewController = NSHostingController(rootView: UsagePanel(engine: engine))
+        popover.contentViewController = NSHostingController(rootView: UsagePanel(engine: engine)
+            .environment(\.closePanel, ClosePanel { [weak self] in self?.popover.performClose(nil) }))
         if let button = item.button {
             button.target = self
             button.action = #selector(toggle)
