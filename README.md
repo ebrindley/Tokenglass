@@ -10,6 +10,9 @@ plan's 5-hour or monthly limit takes the place of its weekly one once it turns a
 along. Cursor's limits are monthly, so Cursor leads only once it turns amber, or when no other plan
 has a current reading.
 
+Click the top of a card to open that provider's usage page or dashboard. Antigravity's card opens its
+desktop app, if that is installed.
+
 Tokenglass only reads. It uses your own tools and sign-ins to check your usage with each service
 directly. It installs nothing into those tools and never signs in for you.
 

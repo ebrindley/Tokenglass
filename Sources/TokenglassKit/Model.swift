@@ -81,6 +81,17 @@ public enum ProviderID: String, Codable, CaseIterable, Sendable, Identifiable {
         }
     }
 
+    /// Where the top of a provider's card leads. It is separate from `usagePageURL`, which also drives
+    /// the near-limit link and notification clicks. Nil for Antigravity, which shows usage only in its app.
+    public var homePageURL: URL? {
+        switch self {
+        case .claude, .codex: usagePageURL
+        case .cursor: URL(string: "https://cursor.com/dashboard/")!
+        case .openCode: URL(string: "https://opencode.ai/console/")!
+        case .antigravity: nil
+        }
+    }
+
     /// Shown with the usage page link on an organization plan, where members cannot buy more themselves.
     public func usagePageNote(planName: String?) -> String? {
         let plan = planName?.lowercased() ?? ""

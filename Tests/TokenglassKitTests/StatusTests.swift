@@ -286,6 +286,13 @@ import Testing
         #expect([ProviderID.antigravity, .cursor, .openCode].allSatisfy { $0.usagePageURL == nil })
     }
 
+    @Test func cardHeadersLeadToEachProvider() {
+        #expect([ProviderID.claude, .codex].allSatisfy { $0.homePageURL == $0.usagePageURL })
+        #expect(ProviderID.cursor.homePageURL?.absoluteString == "https://cursor.com/dashboard/")
+        #expect(ProviderID.openCode.homePageURL?.absoluteString == "https://opencode.ai/console/")
+        #expect(ProviderID.antigravity.homePageURL == nil)
+    }
+
     @Test func organizationPlansGetANote() {
         func claude(_ account: String) -> String? {
             ClaudeDecoder.planName(profileJSON: Data(#"{"oauthAccount":\#(account)}"#.utf8))

@@ -196,6 +196,7 @@ struct ProviderCard: View {
                 ProviderLogo(id: snapshot.provider, size: 22)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(snapshot.provider.displayName).font(.headline)
+                        .headerLinkArrow()
                     // Plan line stays blank when the source does not report it.
                     Text(reading?.planName ?? " ").font(.subheadline).foregroundStyle(.secondary)
                 }
@@ -222,6 +223,7 @@ struct ProviderCard: View {
                     ProgressView().controlSize(.small)
                 }
             }
+            .modifier(CardHeaderLink(provider: snapshot.provider))
 
             ForEach(bars) { window in
                 VStack(alignment: .leading, spacing: 2) {
