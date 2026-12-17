@@ -65,8 +65,11 @@ struct CardHeaderLink: ViewModifier {
     private func open() {
         let close = closePanel
         if let webURL {
-            openURL(webURL) { accepted in
-                if accepted { close.run() }
+            // SwiftUI may call this off the main actor. @Sendable keeps the closure from inheriting
+            // main-actor isolation, which would stop the app as soon as it ran.
+            openURL(webURL) { @Sendable accepted in
+                guard accepted else { return }
+                Task { @MainActor in close.run() }
             }
         } else if let appURL {
             Task {
