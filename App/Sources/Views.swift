@@ -170,6 +170,7 @@ struct ProviderCard: View {
     let snapshot: ProviderSnapshot
     let now: Date
     @State private var expanded = false
+    private static let padding: CGFloat = 10
 
     var body: some View {
         let status = engine.status(of: snapshot.provider)
@@ -283,14 +284,16 @@ struct ProviderCard: View {
                         Text("Read \(DurationText.ago(reading.observedAt, now: now))")
                             .font(.caption2).foregroundStyle(.secondary)
                     }
-                    .padding(.top, 4)
                 } label: {
                     Text("More")
                         .font(.caption).foregroundStyle(.secondary)
+                        // Every card has one, so VoiceOver says whose it is.
+                        .accessibilityLabel("More \(snapshot.provider.displayName) usage details")
                 }
+                .disclosureGroupStyle(CardRowDisclosureStyle(cardPadding: Self.padding))
             }
         }
-        .padding(10)
+        .padding(Self.padding)
         .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
     }
 
@@ -318,6 +321,38 @@ struct ProviderCard: View {
         if engine.status(of: snapshot.provider) == .stale { return .stale }
         if window.limitReached { return .out }
         return StatusEvaluator.level(remaining: window.remaining, policy: engine.policy)
+    }
+}
+
+/// A disclosure whose whole row is the control; the system style responds only to its small chevron.
+/// The row runs through the card's padding to its side and bottom edges. The spacing above stays
+/// outside it, so a click meant for the usage page link on the line above does not land here.
+private struct CardRowDisclosureStyle: DisclosureGroupStyle {
+    let cardPadding: CGFloat
+
+    func makeBody(configuration: Configuration) -> some View {
+        let expanded = configuration.isExpanded
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                configuration.isExpanded.toggle()
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.bold)).foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(expanded ? 90 : 0))
+                        .frame(width: 8)
+                        .accessibilityHidden(true)
+                    configuration.label
+                }
+                .padding(.horizontal, cardPadding)
+                .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, -cardPadding)
+            .padding(.bottom, expanded ? 0 : -cardPadding)
+            if expanded { configuration.content }
+        }
     }
 }
 
