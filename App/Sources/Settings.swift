@@ -80,31 +80,31 @@ struct SettingsView: View {
                 .environment(\.defaultMinListRowHeight, Self.providerRowHeight)
                 .frame(height: Self.providerRowHeight * CGFloat(order.count))
                 Text("Drag to change the order of the cards.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.subheadline).foregroundStyle(.secondary)
                 ForEach(order.filter(needsCommandLineTool)) { id in
                     HStack(alignment: .firstTextBaseline) {
                         Text("\(id.displayName) is installed, but Tokenglass needs its command-line tool to show usage.")
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.subheadline).foregroundStyle(.secondary)
                         Spacer()
-                        Link("Install", destination: id.commandLineSetupURL).font(.caption)
+                        Link("Install", destination: id.commandLineSetupURL).font(.subheadline)
                     }
                 }
                 Text("Tools that aren't installed stay hidden either way.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.subheadline).foregroundStyle(.secondary)
             }
             Section("Appearance") {
                 Toggle("Show percent or countdown next to the menu bar icon", isOn: $showPercent)
                 Toggle("Open at login", isOn: $launchAtLogin)
                     .onChange(of: launchAtLogin) { _, enable in setLaunchAtLogin(enable) }
                 if let loginError {
-                    Text(loginError).font(.caption).foregroundStyle(.red)
+                    Text(loginError).font(.subheadline).foregroundStyle(.red)
                 }
             }
             Section("Updates") {
                 if updates.enabled {
                     Toggle("Install updates automatically", isOn: $autoUpdate)
                     HStack {
-                        Text(updates.summary).font(.caption).foregroundStyle(.secondary)
+                        Text(updates.summary).font(.subheadline).foregroundStyle(.secondary)
                         Spacer()
                         if updates.available != nil, !autoUpdate {
                             Button("Install") { Task { await updates.install() } }
@@ -115,7 +115,7 @@ struct SettingsView: View {
                     }
                 } else {
                     Text("Updates are off in development builds.")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.subheadline).foregroundStyle(.secondary)
                 }
             }
         }

@@ -61,7 +61,7 @@ struct UsagePanel: View {
                 .font(.callout)
             }
             .padding(14)
-            .frame(width: 340)
+            .frame(width: 360)
         }
     }
 }
@@ -91,7 +91,7 @@ private struct UpdateLine: View {
             .font(.callout)
         }
         if case .failed(let message) = updates.state {
-            Text(message).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+            Text(message).font(.subheadline).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
         }
     }
 }
@@ -149,7 +149,7 @@ private struct Header: View {
                         $0.lastError != nil || ($0.observation != nil && !engine.status(of: $0.provider).isWorking)
                     }
                     Text(partial ? "Some readings unavailable" : "Updated \(DurationText.ago(updated, now: now))")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.subheadline).foregroundStyle(.secondary)
                 }
             }
             Spacer()
@@ -158,9 +158,12 @@ private struct Header: View {
             } label: {
                 Image(systemName: "arrow.clockwise")
                     .symbolEffect(.rotate, isActive: !engine.refreshing.isEmpty)
+                    .frame(width: 28, height: 28).contentShape(.rect)
             }
             .buttonStyle(.borderless)
             .help("Refresh now")
+            // The larger target extends past the header's edge and height; the icon stays put.
+            .padding(.trailing, -8).padding(.vertical, -6)
         }
     }
 }
@@ -194,7 +197,7 @@ struct ProviderCard: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(snapshot.provider.displayName).font(.headline)
                     // Plan line stays blank when the source does not report it.
-                    Text(reading?.planName ?? " ").font(.caption).foregroundStyle(.secondary)
+                    Text(reading?.planName ?? " ").font(.subheadline).foregroundStyle(.secondary)
                 }
                 Spacer()
                 if let headline, let remaining = headline.remaining {
@@ -209,7 +212,7 @@ struct ProviderCard: View {
                             Text(status == .out ? "Limit reached" : "\(UsedText.percent(remaining)) used")
                                 .font(.title3.monospacedDigit().weight(.semibold))
                             if named {
-                                Text(headline.label).font(.caption).foregroundStyle(.secondary)
+                                Text(headline.label).font(.subheadline).foregroundStyle(.secondary)
                             }
                         }
                     }
@@ -228,20 +231,20 @@ struct ProviderCard: View {
                     ForEach(live.filter { $0.display == .companion(of: window.id) }) { companion in
                         CompanionLine(window: companion, status: windowStatus(companion), parentReset: window.resetsAt, now: now)
                         ForEach(companion.detail, id: \.self) { line in
-                            Text(line).font(.caption2).foregroundStyle(.secondary)
+                            Text(line).font(.subheadline).foregroundStyle(.secondary)
                         }
                     }
                     ForEach(window.detail, id: \.self) { line in
-                        Text(line).font(.caption2).foregroundStyle(.secondary)
+                        Text(line).font(.subheadline).foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
 
             if status == .noData, let reading, live.isEmpty, !reading.windows.isEmpty {
-                Text("Waiting for usage after reset").font(.caption).foregroundStyle(.secondary)
+                Text("Waiting for usage after reset").font(.subheadline).foregroundStyle(.secondary)
             } else if reading?.windows.isEmpty == true, status != .out {
-                Text("\(snapshot.provider.displayName) reported no limits").font(.caption).foregroundStyle(.secondary)
+                Text("\(snapshot.provider.displayName) reported no limits").font(.subheadline).foregroundStyle(.secondary)
             }
 
             if case .signedOut(let command, let expired) = status {
@@ -250,10 +253,10 @@ struct ProviderCard: View {
                 HStack(spacing: 6) {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(fix).font(.caption)
+                        Text(fix).font(.subheadline)
                         if let reading {
                             Text("Last read \(DurationText.ago(reading.observedAt, now: now))")
-                                .font(.caption2).foregroundStyle(.secondary)
+                                .font(.subheadline).foregroundStyle(.secondary)
                         }
                     }
                     .fixedSize(horizontal: false, vertical: true)
@@ -278,15 +281,15 @@ struct ProviderCard: View {
                                       colors: VendorColors(provider: snapshot.provider, second: true))
                         }
                         ForEach(reading.lines + reading.notes, id: \.self) { note in
-                            Text(note).font(.caption).foregroundStyle(.secondary)
+                            Text(note).font(.subheadline).foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         Text("Read \(DurationText.ago(reading.observedAt, now: now))")
-                            .font(.caption2).foregroundStyle(.secondary)
+                            .font(.subheadline).foregroundStyle(.secondary)
                     }
                 } label: {
                     Text("More")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.subheadline).foregroundStyle(.secondary)
                         // Every card has one, so VoiceOver says whose it is.
                         .accessibilityLabel("More \(snapshot.provider.displayName) usage details")
                 }
@@ -367,12 +370,12 @@ private struct WindowRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .firstTextBaseline) {
-                Text(window.label).font(.caption.weight(.medium))
+                Text(window.label).font(.body)
                 Spacer()
                 // Red from 90% used; amber shows in the bar and symbols only, as on claude.ai.
                 Text(window.note ?? percentText)
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(status == .low ? Color.secondary : StatusPalette.text(status).map { Color(nsColor: $0) } ?? .secondary)
+                    .font(.body.monospacedDigit())
+                    .foregroundStyle(status == .low ? Color.primary : StatusPalette.text(status).map { Color(nsColor: $0) } ?? .primary)
             }
             GeometryReader { proxy in
                 let used = CGFloat(1 - (window.remaining ?? 1))
@@ -391,17 +394,17 @@ private struct WindowRow: View {
             // The reset gets its own line so the local time and zone are never cut off.
             let reset = window.note == nil ? window.resetsAt.map { "Resets \(DurationText.reset($0, now: now))" } : nil
             if usagePage == nil {
-                if let reset { Text(reset).font(.caption2.monospacedDigit()).foregroundStyle(.secondary) }
+                if let reset { Text(reset).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary) }
             } else {
                 // The link shares the reset line when both fit, and otherwise takes the line below.
                 ViewThatFits(in: .horizontal) {
-                    Text(reset ?? " ").fixedSize().padding(.trailing, linkWidth)
+                    Text(reset ?? " ").fixedSize().padding(.trailing, linkWidth).frame(minHeight: 20)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(reset ?? " ")
-                        Text(" ")
+                        Text(" ").frame(minHeight: 20)
                     }
                 }
-                .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                .font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
             }
         }
         .accessibilityElement(children: .combine)
@@ -494,7 +497,7 @@ struct UsagePage: Equatable {
 /// Opens the vendor's usage page in the browser. Resetting, buying credits and turning on extra
 /// usage stay on that page; Tokenglass never does them.
 private struct UsagePageLink: View {
-    static let estimatedWidth: CGFloat = 110
+    static let estimatedWidth: CGFloat = 112
     let page: UsagePage
 
     var body: some View {
@@ -503,7 +506,8 @@ private struct UsagePageLink: View {
                 Text("Open usage page")
                 Image(systemName: "arrow.up.right").imageScale(.small)
             }
-            .font(.caption2.weight(.medium))
+            .font(.subheadline.weight(.medium))
+            .frame(minHeight: 20).contentShape(.rect)
         }
         .help([page.url.host().map { $0 + page.url.path() }, page.note].compactMap { $0 }.joined(separator: "\n"))
         .accessibilityLabel("Open \(page.provider.displayName) usage page in browser")
@@ -520,8 +524,8 @@ private struct SignInNotice: View {
         HStack(alignment: .top, spacing: 6) {
             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
             VStack(alignment: .leading, spacing: 2) {
-                Text(expired ? "Session expired" : "Not signed in").font(.caption.weight(.medium))
-                Text("Run `\(command)` in Terminal").font(.caption)
+                Text(expired ? "Session expired" : "Not signed in").font(.subheadline.weight(.medium))
+                Text("Run `\(command)` in Terminal").font(.subheadline)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer()
@@ -582,7 +586,7 @@ private struct CompanionLine: View {
                 .foregroundStyle(status == .ok ? Color.secondary : Color.primary)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .font(.caption.monospacedDigit())
+        .font(.subheadline.monospacedDigit())
         .accessibilityElement(children: .combine)
     }
 }
