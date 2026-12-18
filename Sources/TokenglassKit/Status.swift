@@ -151,6 +151,22 @@ public enum StatusEvaluator {
         return level(remaining: windows.compactMap(\.remaining).min(), policy: policy)
     }
 
+    /// What a stale reading still proves, for ranking it in the menu bar. Usage only grows until a
+    /// limit resets, so each window whose reset time is still ahead was used at least as much as it
+    /// showed. A window with no reset time, and a block that a reset does not end, prove nothing
+    /// and are left out. Nil when nothing is left to show a number.
+    public static func staleFloor(_ observation: UsageReading, now: Date, policy: StatusPolicy)
+        -> (reading: UsageReading, status: ProviderStatus)? {
+        var floor = observation
+        floor.windows = observation.windows.filter { ($0.resetsAt ?? .distantPast) > now }
+        floor.blocked = false
+        floor.spendCapped = false
+        guard headlineWindow(floor, now: now, policy: policy) != nil else { return nil }
+        let windows = statusWindows(floor, now: now)
+        let status = windows.contains(where: \.limitReached) ? .out : level(remaining: windows.compactMap(\.remaining).min(), policy: policy)
+        return (floor, status)
+    }
+
     /// The working status for a share left, before any block: ok, low or critical. Compared in
     /// whole percent used, as shown, so a reading such as agy's Float32 0.1 that displays as
     /// 90% is critical too.
@@ -168,6 +184,7 @@ public struct OverallStatus: Sendable, Equatable {
     public var status: ProviderStatus
     /// Provider that drives the icon: worst state, then least left by headline number. Among
     /// providers that are fine, one with only monthly limits leads only when no other is there.
+    /// A stale reading competes on what it still proves (`StatusEvaluator.staleFloor`).
     public var focus: ProviderID?
     /// Least remaining fraction across providers with live numbers.
     public var lowestRemaining: Double?
@@ -175,28 +192,40 @@ public struct OverallStatus: Sendable, Equatable {
     public var resetsAt: Date?
     /// Share left of the focus provider's headline window, the same number its card shows.
     public var focusRemaining: Double?
+    /// The focus provider's reading is stale: its number is the last one read, which usage can
+    /// only have passed since.
+    public var focusStale: Bool
 
-    public init(status: ProviderStatus, focus: ProviderID?, lowestRemaining: Double?, resetsAt: Date?, focusRemaining: Double? = nil) {
+    public init(status: ProviderStatus, focus: ProviderID?, lowestRemaining: Double?, resetsAt: Date?, focusRemaining: Double? = nil,
+                focusStale: Bool = false) {
         self.status = status
         self.focus = focus
         self.lowestRemaining = lowestRemaining
         self.resetsAt = resetsAt
         self.focusRemaining = focusRemaining
+        self.focusStale = focusStale
     }
 
     public static func compute(_ snapshots: [ProviderSnapshot], now: Date, policy: StatusPolicy) -> OverallStatus {
-        var best: (snapshot: ProviderSnapshot, status: ProviderStatus, remaining: Double?, hasUsage: Bool)?
+        var best: (snapshot: ProviderSnapshot, reading: UsageReading?, status: ProviderStatus, remaining: Double?, hasUsage: Bool,
+                   stale: Bool)?
         var lowest: Double?
         for snapshot in snapshots where snapshot.available {
-            let status = StatusEvaluator.status(of: snapshot, now: now, policy: policy)
-            if status.isWorking,
-               let least = snapshot.observation.flatMap({ StatusEvaluator.statusWindows($0, now: now).compactMap(\.remaining).min() }) {
+            var status = StatusEvaluator.status(of: snapshot, now: now, policy: policy)
+            var reading = snapshot.observation
+            var stale = false
+            if status == .stale, let observation = reading,
+               let floor = StatusEvaluator.staleFloor(observation, now: now, policy: policy) {
+                (reading, status, stale) = (floor.reading, floor.status, true)
+            }
+            if status.isWorking, !stale,
+               let least = reading.flatMap({ StatusEvaluator.statusWindows($0, now: now).compactMap(\.remaining).min() }) {
                 lowest = min(lowest ?? 1, least)
             }
             // The card's headline number; nil when the card has none either.
-            let remaining = snapshot.observation.flatMap { StatusEvaluator.headlineWindow($0, now: now, policy: policy)?.remaining }
-            // A provider with live numbers outranks any problem, so one failing card does not hide
-            // the others' usage; problems drive the icon only when nothing is working.
+            let remaining = reading.flatMap { StatusEvaluator.headlineWindow($0, now: now, policy: policy)?.remaining }
+            // A provider with numbers, current or a stale floor, outranks any problem, so one failing
+            // card does not hide the others' usage; problems drive the icon only when nothing has one.
             let hasUsage = status.isWorking && (remaining != nil || status == .out)
             let outranks = best.map { current in
                 if hasUsage != current.hasUsage { return hasUsage }
@@ -206,17 +235,17 @@ public struct OverallStatus: Sendable, Equatable {
                 }
                 return (remaining ?? 1) < (current.remaining ?? 1)
             } ?? true
-            if outranks { best = (snapshot, status, remaining, hasUsage) }
+            if outranks { best = (snapshot, reading, status, remaining, hasUsage, stale) }
         }
         guard let best else { return OverallStatus(status: .noData, focus: nil, lowestRemaining: nil, resetsAt: nil) }
         var resetsAt: Date?
-        if best.status == .out, let observation = best.snapshot.observation, !observation.accountBlocked {
+        if best.status == .out, let observation = best.reading, !observation.accountBlocked {
             let windows = StatusEvaluator.statusWindows(observation, now: now)
             let blocking = windows.filter { $0.limitReached || ($0.remaining ?? 1) <= 0 }
             resetsAt = blocking.compactMap(\.resetsAt).min()
         }
         return OverallStatus(status: best.status, focus: best.snapshot.provider, lowestRemaining: lowest, resetsAt: resetsAt,
-                             focusRemaining: best.remaining)
+                             focusRemaining: best.remaining, focusStale: best.stale)
     }
 }
 
