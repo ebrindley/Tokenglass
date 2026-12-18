@@ -153,18 +153,15 @@ public enum StatusEvaluator {
 
     /// What a stale reading still proves, for ranking it in the menu bar. Usage only grows until a
     /// limit resets, so each window whose reset time is still ahead was used at least as much as it
-    /// showed. A window with no reset time, and a block that a reset does not end, prove nothing
-    /// and are left out. Nil when nothing is left to show a number.
+    /// showed. Windows with no reset time prove nothing. Nor does a block, which credits or extra
+    /// usage can lift at any time, so the floor is a share used and never "out". It needs the card's
+    /// own headline window to be proven, so the menu bar shows the card's number; nil otherwise.
     public static func staleFloor(_ observation: UsageReading, now: Date, policy: StatusPolicy)
-        -> (reading: UsageReading, status: ProviderStatus)? {
-        var floor = observation
-        floor.windows = observation.windows.filter { ($0.resetsAt ?? .distantPast) > now }
-        floor.blocked = false
-        floor.spendCapped = false
-        guard headlineWindow(floor, now: now, policy: policy) != nil else { return nil }
-        let windows = statusWindows(floor, now: now)
-        let status = windows.contains(where: \.limitReached) ? .out : level(remaining: windows.compactMap(\.remaining).min(), policy: policy)
-        return (floor, status)
+        -> (status: ProviderStatus, remaining: Double)? {
+        guard let headline = headlineWindow(observation, now: now, policy: policy), let remaining = headline.remaining,
+              (headline.resetsAt ?? .distantPast) > now else { return nil }
+        let proven = statusWindows(observation, now: now).filter { ($0.resetsAt ?? .distantPast) > now }
+        return (level(remaining: proven.compactMap(\.remaining).min(), policy: policy), remaining)
     }
 
     /// The working status for a share left, before any block: ok, low or critical. Compared in
@@ -207,23 +204,21 @@ public struct OverallStatus: Sendable, Equatable {
     }
 
     public static func compute(_ snapshots: [ProviderSnapshot], now: Date, policy: StatusPolicy) -> OverallStatus {
-        var best: (snapshot: ProviderSnapshot, reading: UsageReading?, status: ProviderStatus, remaining: Double?, hasUsage: Bool,
-                   stale: Bool)?
+        var best: (snapshot: ProviderSnapshot, status: ProviderStatus, remaining: Double?, hasUsage: Bool, stale: Bool)?
         var lowest: Double?
         for snapshot in snapshots where snapshot.available {
             var status = StatusEvaluator.status(of: snapshot, now: now, policy: policy)
-            var reading = snapshot.observation
-            var stale = false
-            if status == .stale, let observation = reading,
-               let floor = StatusEvaluator.staleFloor(observation, now: now, policy: policy) {
-                (reading, status, stale) = (floor.reading, floor.status, true)
-            }
-            if status.isWorking, !stale,
-               let least = reading.flatMap({ StatusEvaluator.statusWindows($0, now: now).compactMap(\.remaining).min() }) {
+            if status.isWorking,
+               let least = snapshot.observation.flatMap({ StatusEvaluator.statusWindows($0, now: now).compactMap(\.remaining).min() }) {
                 lowest = min(lowest ?? 1, least)
             }
             // The card's headline number; nil when the card has none either.
-            let remaining = reading.flatMap { StatusEvaluator.headlineWindow($0, now: now, policy: policy)?.remaining }
+            var remaining = snapshot.observation.flatMap { StatusEvaluator.headlineWindow($0, now: now, policy: policy)?.remaining }
+            var stale = false
+            if status == .stale, let observation = snapshot.observation,
+               let floor = StatusEvaluator.staleFloor(observation, now: now, policy: policy) {
+                (status, remaining, stale) = (floor.status, floor.remaining, true)
+            }
             // A provider with numbers, current or a stale floor, outranks any problem, so one failing
             // card does not hide the others' usage; problems drive the icon only when nothing has one.
             let hasUsage = status.isWorking && (remaining != nil || status == .out)
@@ -235,11 +230,11 @@ public struct OverallStatus: Sendable, Equatable {
                 }
                 return (remaining ?? 1) < (current.remaining ?? 1)
             } ?? true
-            if outranks { best = (snapshot, reading, status, remaining, hasUsage, stale) }
+            if outranks { best = (snapshot, status, remaining, hasUsage, stale) }
         }
         guard let best else { return OverallStatus(status: .noData, focus: nil, lowestRemaining: nil, resetsAt: nil) }
         var resetsAt: Date?
-        if best.status == .out, let observation = best.reading, !observation.accountBlocked {
+        if best.status == .out, let observation = best.snapshot.observation, !observation.accountBlocked {
             let windows = StatusEvaluator.statusWindows(observation, now: now)
             let blocking = windows.filter { $0.limitReached || ($0.remaining ?? 1) <= 0 }
             resetsAt = blocking.compactMap(\.resetsAt).min()

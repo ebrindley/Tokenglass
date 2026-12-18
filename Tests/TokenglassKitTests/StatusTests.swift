@@ -70,12 +70,21 @@ import Testing
         #expect(overall.focus == .claude && overall.status == .ok && overall.focusRemaining == 0.32 && overall.focusStale)
         #expect(OverallStatus.compute([fresh], now: now, policy: policy).focusStale == false)
 
-        // Past the warning level it warns, and a reached limit still counts down to its reset.
+        // Past the warning level it warns. A block may have been lifted since, so a reached limit
+        // shows as nearly out, by its share used, with no countdown.
         let low = OverallStatus.compute([fresh, snapshot(.claude, remaining: [0.2], age: 1_440)], now: now, policy: policy)
         #expect(low.status == .low && low.focus == .claude)
         let out = OverallStatus.compute([fresh, snapshot(.claude, remaining: [0.0], blocked: true, reached: true, age: 1_440)],
                                         now: now, policy: policy)
-        #expect(out.status == .out && out.focusStale && out.resetsAt == now.addingTimeInterval(3_600))
+        #expect(out.status == .critical && out.focus == .claude && out.focusStale && out.resetsAt == nil)
+
+        // The menu bar shows the card's number or none: an undated weekly bar is the headline, so a
+        // dated 5-hour line under it does not stand in for it.
+        let dated = UsageWindow(id: "5h", label: "5h", remaining: 0.3, resetsAt: now.addingTimeInterval(600), display: .companion(of: "w"))
+        let weekly = UsageWindow(id: "w", label: "Weekly", remaining: 0.8, resetsAt: nil)
+        var mixed = old
+        mixed.observation?.windows = [weekly, dated]
+        #expect(OverallStatus.compute([snapshot(.codex, remaining: [0.5]), mixed], now: now, policy: policy).focus == .codex)
 
         // A reset since, or no reset time, leaves nothing proven: the old reading does not compete.
         let reset = snapshot(.claude, remaining: [0.32], age: 1_440, resetIn: -60)
