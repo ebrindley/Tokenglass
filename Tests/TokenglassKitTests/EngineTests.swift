@@ -283,6 +283,22 @@ private func settle(_ condition: @MainActor () -> Bool) async {
         #expect(engine.refreshing == [.cursor])
     }
 
+    @Test func afterAWakeClaudeRetriesSoonOnlyWhenItCouldNotReadThePlan() async {
+        let start = Date()
+        let time = TestClock(start)
+        let cases: [(ProviderError, Bool)] = [(.failed(ClaudeProvider.unreadPlanMessage), true), (.failed("Claude Code did not answer"), false)]
+        for (error, soon) in cases {
+            time.now = start
+            let stub = StubProvider(.claude, result: .failure(error))
+            let engine = UsageEngine(providers: [stub], clock: { time.now })
+            engine.refreshAll(reason: .wake)
+            await settle { stub.fetches == 1 && engine.refreshing.isEmpty }
+            time.now = start.addingTimeInterval(30)
+            engine.refreshDue()
+            #expect(engine.refreshing.contains(.claude) == soon)
+        }
+    }
+
     @Test func pendingClicksMergeIntoOneInteractiveReread() async {
         let stub = StubProvider(.cursor, result: .success(reading(.cursor)))
         let gate = Gate()

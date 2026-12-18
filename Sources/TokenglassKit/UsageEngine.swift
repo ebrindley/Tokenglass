@@ -252,8 +252,12 @@ public final class UsageEngine {
             // Keep the last good reading; the status turns stale as it ages.
             snapshots[id]?.lastError = error
             // The network can take more than half a minute to return after a wake, and a read
-            // started before then fails. Retry soon, and leave the backoff where it was.
-            if case .failed = error, let wokeAt, now.timeIntervalSince(wokeAt) < wakeGrace {
+            // started before then fails. Retry soon, and leave the backoff where it was. Claude's
+            // other failures can count toward pausing it for a day, so only its unread plan, which
+            // Claude Code answers when it cannot reach claude.ai, retries this way.
+            var offline = false
+            if case .failed = error { offline = id != .claude || error == .failed(ClaudeProvider.unreadPlanMessage) }
+            if offline, let wokeAt, now.timeIntervalSince(wokeAt) < wakeGrace {
                 nextDue[id] = now.addingTimeInterval(30)
                 return
             }
