@@ -301,6 +301,33 @@ private func settle(_ condition: @MainActor () -> Bool) async {
         }
     }
 
+    @Test func claudeThatCouldNotReadThePlanKeepsTheUsualPace() async {
+        let start = Date()
+        let time = TestClock(start)
+        let claude = StubProvider(.claude, result: .failure(.failed("Claude Code did not answer")))
+        let cursor = StubProvider(.cursor, result: .success(reading(.cursor)))
+        let engine = UsageEngine(providers: [claude, cursor], clock: { time.now })
+        for _ in 0..<3 {
+            engine.apply(.failure(.failed(ClaudeProvider.unreadPlanMessage)), to: .claude)
+            engine.apply(.failure(.failed("offline")), to: .cursor)
+        }
+        time.now = start.addingTimeInterval(299)
+        engine.refreshAll(reason: .menuOpened)
+        #expect(engine.refreshing.isEmpty, "opening the menu keeps the same pace")
+        time.now = start.addingTimeInterval(300)
+        engine.refreshDue()
+        #expect(engine.refreshing == [.claude])
+        await settle { engine.refreshing.isEmpty }
+
+        // A different failure after them backs off from the first step.
+        time.now = start.addingTimeInterval(599)
+        engine.refreshDue()
+        #expect(engine.refreshing.isEmpty)
+        time.now = start.addingTimeInterval(600)
+        engine.refreshDue()
+        #expect(engine.refreshing == [.claude])
+    }
+
     @Test func pendingClicksMergeIntoOneInteractiveReread() async {
         let stub = StubProvider(.cursor, result: .success(reading(.cursor)))
         let gate = Gate()
