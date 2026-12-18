@@ -147,8 +147,15 @@ public enum StatusEvaluator {
         if observation.accountBlocked || windows.contains(where: \.limitReached) { return .out }
         // An empty or model-only report is valid. A previously reported plan limit that
         // has reset is unknown until the next reading.
-        if windows.isEmpty, observation.windows.contains(where: \.affectsProviderStatus) { return .noData }
+        if allPlanLimitsResetAt(observation, now: now) != nil { return .noData }
         return level(remaining: windows.compactMap(\.remaining).min(), policy: policy)
+    }
+
+    /// When the last of the reading's plan limits reset, once every one of them has; nil while
+    /// any is still live or the reading reported none.
+    static func allPlanLimitsResetAt(_ observation: UsageReading, now: Date) -> Date? {
+        guard statusWindows(observation, now: now).isEmpty else { return nil }
+        return observation.windows.filter(\.affectsProviderStatus).compactMap(\.resetsAt).max()
     }
 
     /// What a stale reading still proves, for ranking it in the menu bar. Usage only grows until a

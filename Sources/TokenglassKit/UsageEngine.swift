@@ -51,6 +51,11 @@ public final class UsageEngine {
     @ObservationIgnored public var freshFor: TimeInterval = 120
     /// How long after a wake a failed read is put down to the network still coming back.
     @ObservationIgnored public var wakeGrace: TimeInterval = 120
+    /// For a few minutes after a limit resets, Claude Code can report the old numbers and then
+    /// none. While Claude's limits have all reset, it is checked this often, for this long after
+    /// the reset; past that, at the usual pace.
+    private static let afterResetRetry: TimeInterval = 60
+    private static let afterResetRetryFor: TimeInterval = 10 * 60
     @ObservationIgnored private var wokeAt: Date?
     /// Scheduled refreshes wait while the screen is locked; nobody can see the menu then.
     @ObservationIgnored public var paused = false
@@ -248,7 +253,9 @@ public final class UsageEngine {
             failures[id] = 0
             // A reset invalidates the old number even if the last read was only seconds ago.
             let reset = observation.windows.compactMap(\.resetsAt).filter { $0 > observation.observedAt }.min()
-            nextDue[id] = min(now.addingTimeInterval(policy.refreshInterval), reset ?? .distantFuture)
+            var due = min(now.addingTimeInterval(policy.refreshInterval), reset ?? .distantFuture)
+            if let soon = afterResetDue(id, now: now) { due = min(due, soon) }
+            nextDue[id] = due
         case .failure(let error):
             log.notice("\(id.rawValue, privacy: .public) failed")
             // Keep the last good reading; the status turns stale as it ages.
@@ -265,9 +272,9 @@ public final class UsageEngine {
             }
             // Claude Code answered but could not reach claude.ai for the plan's usage, which passes
             // by itself. Check at the usual pace, which asks no more than a healthy reading does,
-            // and leave the count that backs off other errors where it was.
+            // or sooner just after a reset, and leave the count that backs off other errors where it was.
             if id == .claude, error == .failed(ClaudeProvider.unreadPlanMessage) {
-                nextDue[id] = now.addingTimeInterval(policy.refreshInterval)
+                nextDue[id] = afterResetDue(id, now: now) ?? now.addingTimeInterval(policy.refreshInterval)
                 return
             }
             let count = (failures[id] ?? 0) + 1
@@ -278,5 +285,14 @@ public final class UsageEngine {
             if id == .claude, let retryAfter { delay = retryAfter }
             nextDue[id] = now.addingTimeInterval(delay)
         }
+    }
+
+    /// When to check Claude again while every limit in its reading has reset, if that is soon
+    /// after the latest reset.
+    private func afterResetDue(_ id: ProviderID, now: Date) -> Date? {
+        guard id == .claude, let observation = snapshots[id]?.observation,
+              let reset = StatusEvaluator.allPlanLimitsResetAt(observation, now: now),
+              now.timeIntervalSince(reset) < Self.afterResetRetryFor else { return nil }
+        return now.addingTimeInterval(min(Self.afterResetRetry, policy.refreshInterval))
     }
 }
