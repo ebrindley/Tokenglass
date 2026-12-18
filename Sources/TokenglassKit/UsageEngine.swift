@@ -152,7 +152,9 @@ public final class UsageEngine {
                 if case .signedOut = snapshots[id]?.lastError { signedOut = true }
                 let observed = snapshots[id]?.observation?.observedAt ?? .distantPast
                 if !due, !signedOut, now.timeIntervalSince(observed) < freshFor { continue }
-                if due || signedOut || (failures[id] ?? 0) == 0 {
+                // Any failure since the last reading waits for its retry, including those that
+                // leave the backoff count alone.
+                if due || signedOut || snapshots[id]?.lastError == nil {
                     refresh(id, interactive: false, reason: reason)
                 }
             }

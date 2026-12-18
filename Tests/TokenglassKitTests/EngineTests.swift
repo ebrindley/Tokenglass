@@ -266,7 +266,9 @@ private func settle(_ condition: @MainActor () -> Bool) async {
         await settle { a.fetches == 1 && b.fetches == 1 && engine.refreshing.isEmpty }
         time.now = start.addingTimeInterval(29)
         engine.refreshDue()
-        #expect(engine.refreshing.isEmpty)
+        engine.burstCooldown = 0
+        engine.refreshAll(reason: .menuOpened)
+        #expect(engine.refreshing.isEmpty, "opening the menu waits for the retry too")
         time.now = start.addingTimeInterval(30)
         engine.refreshDue()
         #expect(engine.refreshing == [.cursor])
