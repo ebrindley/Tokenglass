@@ -263,6 +263,13 @@ public final class UsageEngine {
                 nextDue[id] = now.addingTimeInterval(30)
                 return
             }
+            // Claude Code answered but could not reach claude.ai for the plan's usage, which passes
+            // by itself. Check at the usual pace, which asks no more than a healthy reading does,
+            // and leave the count that backs off other errors where it was.
+            if id == .claude, error == .failed(ClaudeProvider.unreadPlanMessage) {
+                nextDue[id] = now.addingTimeInterval(policy.refreshInterval)
+                return
+            }
             let count = (failures[id] ?? 0) + 1
             failures[id] = count
             var retryAfter: TimeInterval?
