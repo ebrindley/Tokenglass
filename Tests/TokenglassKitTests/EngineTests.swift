@@ -256,16 +256,29 @@ private func settle(_ condition: @MainActor () -> Bool) async {
         }
     }
 
-    @Test func wakeFailureGetsOneEarlyRetryButRateLimitsWait() {
+    @Test func failuresSoonAfterWakeRetryWithoutBackoffButRateLimitsWait() async {
         let start = Date()
         let time = TestClock(start)
-        let a = StubProvider(.cursor, result: .success(reading(.cursor)))
-        let b = StubProvider(.openCode, result: .success(reading(.openCode)))
+        let a = StubProvider(.cursor, result: .failure(.failed("offline")))
+        let b = StubProvider(.openCode, result: .failure(.rateLimited(retryAfter: 900)))
         let engine = UsageEngine(providers: [a, b], clock: { time.now })
-        engine.apply(.failure(.failed("offline")), to: .cursor, reason: .wake)
-        engine.apply(.failure(.rateLimited(retryAfter: 900)), to: .openCode, reason: .wake)
-        engine.policy.refreshInterval = 120
-        time.now = start.addingTimeInterval(15)
+        engine.refreshAll(reason: .wake)
+        await settle { a.fetches == 1 && b.fetches == 1 && engine.refreshing.isEmpty }
+        time.now = start.addingTimeInterval(29)
+        engine.refreshDue()
+        #expect(engine.refreshing.isEmpty)
+        time.now = start.addingTimeInterval(30)
+        engine.refreshDue()
+        #expect(engine.refreshing == [.cursor])
+        await settle { engine.refreshing.isEmpty }
+
+        // Past the grace period a failure takes the first backoff step, as if none came before.
+        time.now = start.addingTimeInterval(121)
+        engine.apply(.failure(.failed("offline")), to: .cursor)
+        time.now = start.addingTimeInterval(420)
+        engine.refreshDue()
+        #expect(engine.refreshing.isEmpty)
+        time.now = start.addingTimeInterval(421)
         engine.refreshDue()
         #expect(engine.refreshing == [.cursor])
     }
