@@ -49,6 +49,9 @@ public final class UsageEngine {
     @ObservationIgnored public var burstCooldown: TimeInterval = 60
     /// A reading younger than this is not read again when the menu opens or the Mac wakes.
     @ObservationIgnored public var freshFor: TimeInterval = 120
+    /// How long after a wake a failed read is put down to the network still coming back.
+    @ObservationIgnored public var wakeGrace: TimeInterval = 120
+    @ObservationIgnored private var wokeAt: Date?
     /// Scheduled refreshes wait while the screen is locked; nobody can see the menu then.
     @ObservationIgnored public var paused = false
     @ObservationIgnored private let clock: @Sendable () -> Date
@@ -138,6 +141,7 @@ public final class UsageEngine {
         if reason == .menuOpened || reason == .manual { paused = false }
         if reason != .scheduled { recheckInstallation() }
         let now = clock()
+        if reason == .wake { wokeAt = now }
         switch reason {
         case .menuOpened, .wake:
             for id in ProviderID.allCases where enabled.contains(id) {
@@ -148,7 +152,9 @@ public final class UsageEngine {
                 if case .signedOut = snapshots[id]?.lastError { signedOut = true }
                 let observed = snapshots[id]?.observation?.observedAt ?? .distantPast
                 if !due, !signedOut, now.timeIntervalSince(observed) < freshFor { continue }
-                if due || signedOut || (failures[id] ?? 0) == 0 {
+                // Any failure since the last reading waits for its retry, including those that
+                // leave the backoff count alone.
+                if due || signedOut || snapshots[id]?.lastError == nil {
                     refresh(id, interactive: false, reason: reason)
                 }
             }
@@ -218,12 +224,11 @@ public final class UsageEngine {
             let result: Result<UsageReading, ProviderError>
             do throws(ProviderError) { result = .success(try await provider.fetch(interactive: interactive)) }
             catch { result = .failure(error) }
-            self?.apply(result, to: id, generation: started, reason: reason)
+            self?.apply(result, to: id, generation: started)
         }
     }
 
-    func apply(_ result: Result<UsageReading, ProviderError>, to id: ProviderID, generation started: Int? = nil,
-               reason: RefreshReason = .scheduled) {
+    func apply(_ result: Result<UsageReading, ProviderError>, to id: ProviderID, generation started: Int? = nil) {
         refreshing.remove(id)
         // Uninstall clears queued work. Any click still pending belongs to the current install,
         // even if the finishing request was started by an earlier one.
@@ -248,13 +253,21 @@ public final class UsageEngine {
             log.notice("\(id.rawValue, privacy: .public) failed")
             // Keep the last good reading; the status turns stale as it ages.
             snapshots[id]?.lastError = error
+            // The network can take more than half a minute to return after a wake, and a read
+            // started before then fails. Retry soon, and leave the backoff where it was. Claude's
+            // other failures can count toward pausing it for a day, so only its unread plan, which
+            // Claude Code answers when it cannot reach claude.ai, retries this way.
+            var offline = false
+            if case .failed = error { offline = id != .claude || error == .failed(ClaudeProvider.unreadPlanMessage) }
+            if offline, let wokeAt, now.timeIntervalSince(wokeAt) < wakeGrace {
+                nextDue[id] = now.addingTimeInterval(30)
+                return
+            }
             let count = (failures[id] ?? 0) + 1
             failures[id] = count
             var retryAfter: TimeInterval?
             if case .rateLimited(let seconds) = error { retryAfter = seconds }
             var delay = Backoff.delay(failures: count, interval: policy.refreshInterval, retryAfter: retryAfter)
-            // Networking may still be coming up on wake. Allow one early retry of a failed read.
-            if reason == .wake, count == 1, case .failed = error { delay = min(delay, 15) }
             if id == .claude, let retryAfter { delay = retryAfter }
             nextDue[id] = now.addingTimeInterval(delay)
         }

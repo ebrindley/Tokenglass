@@ -256,18 +256,49 @@ private func settle(_ condition: @MainActor () -> Bool) async {
         }
     }
 
-    @Test func wakeFailureGetsOneEarlyRetryButRateLimitsWait() {
+    @Test func failuresSoonAfterWakeRetryWithoutBackoffButRateLimitsWait() async {
         let start = Date()
         let time = TestClock(start)
-        let a = StubProvider(.cursor, result: .success(reading(.cursor)))
-        let b = StubProvider(.openCode, result: .success(reading(.openCode)))
+        let a = StubProvider(.cursor, result: .failure(.failed("offline")))
+        let b = StubProvider(.openCode, result: .failure(.rateLimited(retryAfter: 900)))
         let engine = UsageEngine(providers: [a, b], clock: { time.now })
-        engine.apply(.failure(.failed("offline")), to: .cursor, reason: .wake)
-        engine.apply(.failure(.rateLimited(retryAfter: 900)), to: .openCode, reason: .wake)
-        engine.policy.refreshInterval = 120
-        time.now = start.addingTimeInterval(15)
+        engine.refreshAll(reason: .wake)
+        await settle { a.fetches == 1 && b.fetches == 1 && engine.refreshing.isEmpty }
+        time.now = start.addingTimeInterval(29)
+        engine.refreshDue()
+        engine.burstCooldown = 0
+        engine.refreshAll(reason: .menuOpened)
+        #expect(engine.refreshing.isEmpty, "opening the menu waits for the retry too")
+        time.now = start.addingTimeInterval(30)
         engine.refreshDue()
         #expect(engine.refreshing == [.cursor])
+        await settle { engine.refreshing.isEmpty }
+
+        // Past the grace period a failure takes the first backoff step, as if none came before.
+        time.now = start.addingTimeInterval(121)
+        engine.apply(.failure(.failed("offline")), to: .cursor)
+        time.now = start.addingTimeInterval(420)
+        engine.refreshDue()
+        #expect(engine.refreshing.isEmpty)
+        time.now = start.addingTimeInterval(421)
+        engine.refreshDue()
+        #expect(engine.refreshing == [.cursor])
+    }
+
+    @Test func afterAWakeClaudeRetriesSoonOnlyWhenItCouldNotReadThePlan() async {
+        let start = Date()
+        let time = TestClock(start)
+        let cases: [(ProviderError, Bool)] = [(.failed(ClaudeProvider.unreadPlanMessage), true), (.failed("Claude Code did not answer"), false)]
+        for (error, soon) in cases {
+            time.now = start
+            let stub = StubProvider(.claude, result: .failure(error))
+            let engine = UsageEngine(providers: [stub], clock: { time.now })
+            engine.refreshAll(reason: .wake)
+            await settle { stub.fetches == 1 && engine.refreshing.isEmpty }
+            time.now = start.addingTimeInterval(30)
+            engine.refreshDue()
+            #expect(engine.refreshing.contains(.claude) == soon)
+        }
     }
 
     @Test func pendingClicksMergeIntoOneInteractiveReread() async {
