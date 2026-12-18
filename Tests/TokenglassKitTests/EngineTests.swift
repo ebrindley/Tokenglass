@@ -328,6 +328,50 @@ private func settle(_ condition: @MainActor () -> Bool) async {
         #expect(engine.refreshing == [.claude])
     }
 
+    @Test func claudeWaitingForUsageAfterAResetChecksAgainSoonForAWhile() async {
+        let start = Date()
+        let time = TestClock(start)
+        // Read 20 seconds after the weekly limit reset, the report still holds the old week. The
+        // 5-hour limit reset earlier, and Fable's own limit, which is not a plan limit, is still live.
+        var old = reading(.claude)
+        old.observedAt = start
+        old.windows[0].resetsAt = start.addingTimeInterval(-20)
+        old.windows.append(UsageWindow(id: "s", label: "5h limit", remaining: 0.5, resetsAt: start.addingTimeInterval(-700)))
+        old.windows.append(UsageWindow(id: "f", label: "Fable", remaining: 0.5, resetsAt: start.addingTimeInterval(86_400),
+                                       affectsProviderStatus: false))
+        for id in [ProviderID.claude, .cursor] {
+            time.now = start
+            let stub = StubProvider(id, result: .failure(.failed(ClaudeProvider.unreadPlanMessage)))
+            let engine = UsageEngine(providers: [stub], clock: { time.now })
+            old.provider = id
+            engine.apply(.success(old), to: id)
+            time.now = start.addingTimeInterval(60)
+            engine.refreshDue()
+            #expect(engine.refreshing.contains(id) == (id == .claude), "only Claude checks again soon")
+            guard id == .claude else { continue }
+            await settle { engine.refreshing.isEmpty }
+
+            // Then Claude Code cannot read the plan at all, and Claude is checked a minute later again.
+            time.now = start.addingTimeInterval(119)
+            engine.refreshDue()
+            #expect(engine.refreshing.isEmpty)
+            time.now = start.addingTimeInterval(120)
+            engine.refreshDue()
+            #expect(engine.refreshing == [.claude])
+            await settle { engine.refreshing.isEmpty }
+
+            // Ten minutes after the reset, the usual pace again.
+            time.now = start.addingTimeInterval(580)
+            engine.apply(.failure(.failed(ClaudeProvider.unreadPlanMessage)), to: .claude)
+            time.now = start.addingTimeInterval(879)
+            engine.refreshDue()
+            #expect(engine.refreshing.isEmpty)
+            time.now = start.addingTimeInterval(880)
+            engine.refreshDue()
+            #expect(engine.refreshing == [.claude])
+        }
+    }
+
     @Test func pendingClicksMergeIntoOneInteractiveReread() async {
         let stub = StubProvider(.cursor, result: .success(reading(.cursor)))
         let gate = Gate()
