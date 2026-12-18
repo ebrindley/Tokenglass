@@ -13,6 +13,7 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         let provider: ProviderID?
         let status: ProviderStatus
         let title: String
+        let stale: Bool
     }
     private var lastDisplay: Display?
 
@@ -74,7 +75,7 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         let overall = engine.overall
         let showPercent = UserDefaults.standard.object(forKey: Prefs.showPercent) as? Bool ?? true
         let text = HourglassIcons.menuBarText(overall: overall, showPercent: showPercent, now: now)
-        let display = Display(provider: overall.focus, status: overall.status, title: text ?? "")
+        let display = Display(provider: overall.focus, status: overall.status, title: text ?? "", stale: overall.focusStale)
         guard display != lastDisplay, let button = item.button else { return }
         lastDisplay = display
         button.setAccessibilityLabel(HourglassIcons.accessibilityLabel(overall: overall, text: text))
@@ -83,9 +84,9 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         button.font = HourglassIcons.font
         // A leading space sets the text off from the logo.
         let title = text.map { " \($0)" } ?? ""
-        // Amber when low, red when nearly out or out; otherwise the plain title, which the menu bar
-        // draws in its own text colour.
-        if let color = StatusPalette.text(overall.status) {
+        // Amber when low, red when nearly out or out; dimmed when the number is an old reading;
+        // otherwise the plain title, which the menu bar draws in its own text colour.
+        if let color = StatusPalette.text(overall.status) ?? (overall.focusStale ? .secondaryLabelColor : nil) {
             button.attributedTitle = NSAttributedString(string: title, attributes: [.font: HourglassIcons.font, .foregroundColor: color])
         } else {
             button.title = title

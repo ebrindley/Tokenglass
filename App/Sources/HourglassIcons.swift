@@ -44,6 +44,7 @@ enum HourglassIcons {
         case .ok: nil
         }
         let number = text.flatMap { $0.first?.isNumber == true ? $0 : nil }
-        return [label, state, number].compactMap { $0 }.joined(separator: ", ")
+        let old = overall.focusStale ? "Reading is old" : nil
+        return [label, state, old, number].compactMap { $0 }.joined(separator: ", ")
     }
 }
