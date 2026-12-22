@@ -61,21 +61,6 @@ public struct CursorProvider: UsageProvider {
             .first { $0.resolvingSymlinksInPath().path.contains("cursor-agent") }
     }
 
-    /// The plan name from the CLI's supported `about` output. Only this subcommand is ever run:
-    /// anything else the CLI does not recognise can turn into a paid model request.
-    func cliPlanName() async -> String? {
-        // The usage call signs in with the Keychain, so `about` must too: an API key in the
-        // environment would describe a different account.
-        var environment = CodexLocator.environment(home: home)
-        environment["CURSOR_API_KEY"] = nil
-        guard let cli = executable(),
-              let result = await ProcessRunner.runAsync(
-                executable: cli, arguments: ["about", "--format", "json"],
-                environment: environment, timeout: 15),
-              result.status == 0 else { return nil }
-        return CursorDecoder.planName(aboutJSON: result.output)
-    }
-
     public func fetch(interactive: Bool) async throws(ProviderError) -> UsageReading {
         let token = try await accessToken(interactive: interactive)
         let usageData: Data
@@ -86,15 +71,14 @@ public struct CursorProvider: UsageProvider {
             }
             throw error
         }
-        // `about` starts the Node CLI, so its plan name is kept until the plan can have changed:
-        // a new billing cycle or a different included amount. A manual refresh also clears it.
+        // The plan name is kept until the plan can have changed: a new billing cycle or a
+        // different included amount. A manual refresh also clears it.
         let key = CursorDecoder.planKey(usageJSON: usageData)
-        var cliName = await plans.name(for: key)
-        if cliName == nil {
-            cliName = await cliPlanName()
-            if let cliName, let key { await plans.store(cliName, for: key) }
+        var planName = await plans.name(for: key)
+        if planName == nil {
+            planName = CursorDecoder.planName(planJSON: try? await call("aiserver.v1.DashboardService/GetPlanInfo", token: token))
+            if let planName, let key { await plans.store(planName, for: key) }
         }
-        let planData = cliName == nil ? try? await call("aiserver.v1.DashboardService/GetPlanInfo", token: token) : nil
         // The per-model breakdown is extra detail; the card still works without it.
         var modelsData: Data?
         if let cycle = CursorDecoder.billingCycle(usageJSON: usageData) {
@@ -102,8 +86,7 @@ public struct CursorProvider: UsageProvider {
             modelsData = try? await call("aiserver.v1.DashboardService/GetAggregatedUsageEvents", token: token, body: body)
         }
         do {
-            return try CursorDecoder.observation(usageJSON: usageData, planJSON: planData, modelsJSON: modelsData,
-                                                 cliPlanName: cliName, now: Date())
+            return try CursorDecoder.observation(usageJSON: usageData, planName: planName, modelsJSON: modelsData, now: Date())
         } catch {
             throw .failed("Unexpected Cursor response")
         }
@@ -180,7 +163,7 @@ public struct CursorProvider: UsageProvider {
     }
 }
 
-/// The CLI's plan name and the usage details it was read with.
+/// The plan name and the usage details it was read with.
 actor CursorPlanCache {
     private var entry: (key: String, name: String)?
 
@@ -216,8 +199,7 @@ actor CursorTokenCache {
 }
 
 public enum CursorDecoder {
-    public static func observation(usageJSON: Data, planJSON: Data?, modelsJSON: Data? = nil,
-                                   cliPlanName: String? = nil, now: Date) throws -> UsageReading {
+    public static func observation(usageJSON: Data, planName: String?, modelsJSON: Data? = nil, now: Date) throws -> UsageReading {
         guard let root = try JSONSerialization.jsonObject(with: usageJSON) as? [String: Any] else {
             throw CocoaError(.coderReadCorrupt)
         }
@@ -251,32 +233,31 @@ public enum CursorDecoder {
                 return "  \(model.name) · \(tokens(model.tokens)) tokens" + share
             }
         }
-        if let spent = (usage["totalSpend"] as? NSNumber)?.doubleValue,
-           let included = (usage["includedSpend"] as? NSNumber)?.doubleValue {
-            let bonus = (usage["bonusSpend"] as? NSNumber)?.doubleValue ?? 0
-            notes.append("This cycle: \(dollars(spent)) used, \(dollars(included)) included"
-                         + (bonus > 0 ? ", the rest covered by Cursor's bonus usage" : ""))
+        if let spent = cents(usage["totalSpend"]) {
+            let bonus = cents(usage["bonusSpend"]).flatMap { $0 > 0 ? ", \(dollars($0)) of it bonus usage" : nil }
+            notes.append("This cycle: \(dollars(spent)) used" + (bonus ?? ""))
         }
         let onDemand = onDemandLine(root["spendLimitUsage"])
-        return UsageReading(provider: .cursor, planName: cliPlanName ?? planName(planJSON: planJSON), observedAt: now,
+        return UsageReading(provider: .cursor, planName: planName, observedAt: now,
                             windows: windows, lines: onDemand.map { [$0] } ?? [], notes: notes)
     }
 
     /// What changes with the plan: the billing cycle's end (a renewal or new cycle) and the
-    /// included amount (an upgrade or downgrade). Nil when neither is reported.
+    /// plan's included allowance (an upgrade or downgrade). Nil when neither is reported.
     static func planKey(usageJSON: Data) -> String? {
         guard let root = try? JSONSerialization.jsonObject(with: usageJSON) as? [String: Any] else { return nil }
         let cycle = root["billingCycleEnd"].map { "\($0)" }
-        let included = ((root["planUsage"] as? [String: Any])?["includedSpend"] as? NSNumber).map { "\($0)" }
-        guard cycle != nil || included != nil else { return nil }
-        return "\(cycle ?? "")|\(included ?? "")"
+        let allowance = ((root["planUsage"] as? [String: Any])?["limit"] as? NSNumber).map { "\($0)" }
+        guard cycle != nil || allowance != nil else { return nil }
+        return "\(cycle ?? "")|\(allowance ?? "")"
     }
 
     /// What the notification and card say when a pool is full but Cursor is not blocked.
     public static let includedUsedUp = "Included usage used up"
 
-    /// "On-demand: $9.64 of $50.00 used" from the spending limit, when the limit and the amount
-    /// left are both reported. Enterprise sends the cent values as quoted integers.
+    /// "On-demand: $9.64 of $50.00 used" from the spending limit and the amount used, or what is
+    /// left when that is missing. Cursor leaves out amounts that are zero, so one that is missing is
+    /// never read as a number. Enterprise sends the cent values as quoted integers.
     static func onDemandLine(_ value: Any?) -> String? {
         guard let spend = value as? [String: Any], let type = spend["limitType"] as? String else { return nil }
         let prefix: String
@@ -285,8 +266,11 @@ public enum CursorDecoder {
         case "team": prefix = "pooled"
         default: return nil
         }
-        guard let limit = cents(spend[prefix + "Limit"]), let left = cents(spend[prefix + "Remaining"]) else { return nil }
-        return "On-demand: \(dollars(max(limit - left, 0))) of \(dollars(limit)) used"
+        // A limit of zero means on-demand usage is off.
+        guard let limit = cents(spend[prefix + "Limit"]), limit > 0 else { return nil }
+        let left = cents(spend[prefix + "Remaining"])
+        guard let used = cents(spend[prefix + "Used"]) ?? left.map({ limit - $0 }) else { return nil }
+        return "On-demand: \(dollars(max(used, 0))) of \(dollars(limit)) used"
     }
 
     /// Whole or fractional cents as a JSON number or a numeric string; booleans, NaN and
@@ -364,15 +348,6 @@ public enum CursorDecoder {
               let root = try? JSONSerialization.jsonObject(with: planJSON) as? [String: Any],
               let info = root["planInfo"] as? [String: Any],
               let name = info["planName"] as? String, !name.isEmpty else { return nil }
-        return name.lowercased().hasPrefix("cursor") ? name : "Cursor \(name)"
-    }
-
-    /// `subscriptionTier` ("Pro") from `cursor-agent about --format json`; the account's email
-    /// is in the same output and is never read.
-    static func planName(aboutJSON: Data) -> String? {
-        guard let root = try? JSONSerialization.jsonObject(with: aboutJSON) as? [String: Any],
-              let name = root["subscriptionTier"] as? String, !name.isEmpty,
-              name.lowercased() != "unknown" else { return nil }
         return name.lowercased().hasPrefix("cursor") ? name : "Cursor \(name)"
     }
 

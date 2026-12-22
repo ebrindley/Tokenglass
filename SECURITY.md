@@ -21,7 +21,7 @@ nothing of its own.
 | Claude | the plan name in `~/.claude.json`; runs `claude -p /usage --safe-mode --no-session-persistence --output-format stream-json --verbose` | Claude Code talks to Anthropic itself |
 | Codex | runs `codex app-server` from the CLI, or from the Codex desktop app in an Applications folder | the Codex CLI talks to the service it is configured for |
 | Antigravity | the user status Antigravity caches in its settings database, opened read-only; runs `agy usage --json` | the agy CLI talks to Google itself |
-| Cursor | the Cursor CLI's sign-in in the Keychain; runs `cursor-agent about` for the plan name | Cursor only |
+| Cursor | the Cursor CLI's sign-in in the Keychain; runs nothing | Cursor only |
 | OpenCode | OpenCode's sign-in in its database, opened read-only; runs nothing | OpenCode only |
 
 Sign-ins are held in memory only. Tokenglass never reads Claude's sign-in and never
