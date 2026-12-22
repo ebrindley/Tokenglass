@@ -5,7 +5,7 @@
 A macOS menu bar app that shows how much of your AI plan limits you have used, for Claude, Codex
 (ChatGPT plan), Antigravity, Cursor and OpenCode Go. The menu bar shows the logo of the plan furthest
 into its weekly limit and how much of it is used. The number turns amber at 75% used (you can change
-this in Settings) and red at 90%, and you get a notification at 90% and when a limit is reached. A
+this in Settings) and red at 90%, and each limit notifies you at 90% and again when it is reached. A
 plan's 5-hour or monthly limit takes the place of its weekly one once it turns amber and is further
 along. Cursor's limits are monthly, so Cursor leads only once it turns amber, or when no other plan
 has a current reading.

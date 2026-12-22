@@ -2,19 +2,18 @@ import AppKit
 import TokenglassKit
 import UserNotifications
 
-/// Posts one notification when a provider reaches 90% used and another when it runs out; the
-/// warning level before that shows only in the menu bar and cards. It stays quiet until that
-/// provider recovers, so a plan sitting at 95% doesn't repeat.
+/// Posts the alerts that `UsageAlerts` finds due and saves which ones were posted. The warning
+/// level before 90% used shows only in the menu bar and cards.
 @MainActor
 final class Notifier: NSObject, UNUserNotificationCenterDelegate {
-    private enum Level: Int { case fine, critical, out }
-
     private let engine: UsageEngine
-    private var notified: [ProviderID: Level] = [:]
-    private var pending: Set<String> = []
+    private var alerts: UsageAlerts
+    private var pending: Set<ProviderID> = []
 
     init(engine: UsageEngine) {
         self.engine = engine
+        alerts = UserDefaults.standard.data(forKey: Prefs.postedAlerts)
+            .flatMap { try? JSONDecoder().decode(UsageAlerts.self, from: $0) } ?? UsageAlerts()
         super.init()
         UNUserNotificationCenter.current().delegate = self
         track()
@@ -31,72 +30,62 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     func check() {
         let now = Date()
         for snapshot in engine.visible {
-            let id = snapshot.provider
-            let status = engine.status(of: id)
-            let level: Level
-            switch status {
-            case .ok, .low: level = .fine
-            case .critical: level = .critical
-            case .out: level = .out
-            // Sign-in, stale and error states say nothing new about the quota.
-            default: continue
-            }
-            let previous = notified[id] ?? .fine
-            if level.rawValue < previous.rawValue { notified[id] = level }
-            guard level.rawValue > previous.rawValue,
-                  UserDefaults.standard.bool(forKey: Prefs.notify),
-                  let reading = snapshot.observation else { continue }
-            post(id: id, level: level, reading: reading, now: now)
+            change { $0.update(snapshot, now: now, policy: engine.policy) }
+            if dueAlert(snapshot.provider) != nil { post(snapshot.provider) }
         }
     }
 
-    private func post(id: ProviderID, level: Level, reading: UsageReading, now: Date) {
-        let windows = StatusEvaluator.statusWindows(reading, now: now)
-        let content = UNMutableNotificationContent()
-        if level == .out {
-            let blocking = windows.filter { $0.limitReached || ($0.remaining ?? 1) <= 0 }
-            let window = blocking.min { ($0.resetsAt ?? .distantFuture) < ($1.resetsAt ?? .distantFuture) }
-            content.title = "\(id.displayName) is out"
-            content.body = window == nil ? "The plan is blocked. Check your usage for details." : [window.map { "\($0.label)\($0.label.lowercased().hasSuffix("limit") ? "" : " limit") reached." },
-                            window?.resetsAt.map { "Resets \(DurationText.reset($0, now: now))." }]
-                .compactMap { $0 }.joined(separator: " ")
-            content.sound = .default
-        } else {
-            let window = windows.filter { $0.remaining != nil }.min { ($0.remaining ?? 1) < ($1.remaining ?? 1) }
-            // A full pool of Cursor's or OpenCode Go's included usage is not a block, so it is not worded as nearly out.
-            let usedUp = [.cursor, .openCode].contains(id) && (window?.remaining ?? 1) <= 0
-            content.title = usedUp ? "\(id.displayName) included usage is used up" : "\(id.displayName) is nearly out"
-            content.body = [usedUp ? window.map { "\($0.label): 100% of included usage." }
-                                   : window.map { "\($0.label): \(Int(((1 - ($0.remaining ?? 0)) * 100).rounded()))% used." },
-                            window?.resetsAt.map { "Resets \(DurationText.reset($0, now: now))." }]
-                .compactMap { $0 }.joined(separator: " ")
-        }
-        content.userInfo = ["provider": id.rawValue]
-        let request = UNNotificationRequest(identifier: "\(id.rawValue)-\(level)", content: content, trigger: nil)
+    /// Saving settings runs `check` again, so the new value is in place first and only a change is saved.
+    private func change(_ edit: (inout UsageAlerts) -> Void) {
+        var next = alerts
+        edit(&next)
+        guard next != alerts else { return }
+        alerts = next
+        UserDefaults.standard.set(try? JSONEncoder().encode(next), forKey: Prefs.postedAlerts)
+    }
 
-        // Permission can change while a warning is active. Only a delivered request
-        // suppresses another attempt, and concurrent checks share one pending request.
-        guard pending.insert(request.identifier).inserted else { return }
+    private func dueAlert(_ id: ProviderID) -> UsageAlert? {
+        guard UserDefaults.standard.bool(forKey: Prefs.notify),
+              let snapshot = engine.visible.first(where: { $0.provider == id }) else { return nil }
+        return alerts.due(snapshot, now: Date(), policy: engine.policy)
+    }
+
+    /// Permission can change while a warning is active. Only a delivered request suppresses
+    /// another attempt, and concurrent checks share one pending request.
+    private func post(_ id: ProviderID) {
+        guard pending.insert(id).inserted else { return }
         Task {
-            defer { pending.remove(request.identifier) }
-            let center = UNUserNotificationCenter.current()
-            switch await center.notificationSettings().authorizationStatus {
-            case .authorized, .provisional, .ephemeral:
-                break
-            case .notDetermined:
-                guard (try? await center.requestAuthorization(options: [.alert, .sound])) == true else { return }
-            default:
-                return
-            }
-            guard UserDefaults.standard.bool(forKey: Prefs.notify), engine.enabled.contains(id),
-                  engine.status(of: id) == (level == .out ? .out : .critical) else { return }
-            do {
-                try await center.add(request)
-                if engine.status(of: id) == (level == .out ? .out : .critical) { notified[id] = level }
-            } catch {
-                // A later observation can retry a failed request.
-            }
+            let delivered = await deliver(id)
+            pending.remove(id)
+            // Readings that arrived meanwhile were passed over. After a failure, a later one retries.
+            if delivered { check() }
         }
+    }
+
+    private func deliver(_ id: ProviderID) async -> Bool {
+        let center = UNUserNotificationCenter.current()
+        switch await center.notificationSettings().authorizationStatus {
+        case .authorized, .provisional, .ephemeral:
+            break
+        case .notDetermined:
+            guard (try? await center.requestAuthorization(options: [.alert, .sound])) == true else { return false }
+        default:
+            return false
+        }
+        // The reading or the setting can have changed while waiting for permission.
+        guard let alert = dueAlert(id) else { return false }
+        let content = UNMutableNotificationContent()
+        content.title = alert.title
+        content.body = alert.body
+        if alert.playsSound { content.sound = .default }
+        content.userInfo = ["provider": id.rawValue]
+        do {
+            try await center.add(UNNotificationRequest(identifier: alert.identifier, content: content, trigger: nil))
+        } catch {
+            return false
+        }
+        change { $0.markPosted(alert) }
+        return true
     }
 
     /// Clicking a notification opens that provider's usage page, where the vendor offers more usage.
