@@ -63,6 +63,28 @@ func fixture(_ name: String, extension ext: String = "json") throws -> Data {
         #expect(StatusEvaluator.status(of: snapshot, now: now.addingTimeInterval(2), policy: .default) == .out)
     }
 
+    /// Codex 0.179.0's own messages.
+    @Test(arguments: [
+        "codex account authentication required to read rate limits",
+        "chatgpt authentication required to read rate limits",
+        "failed to fetch codex rate limits: GET https://chatgpt.com/backend-api/wham/usage failed: 401 Unauthorized; content-type=application/json; body={}",
+        "Your access token could not be refreshed because your refresh token was revoked. Please log out and sign in again.",
+    ])
+    func aMissingSignInIsSignedOut(message: String) {
+        #expect(CodexProvider.error(for: message) == .signedOut(for: .codex))
+    }
+
+    @Test(arguments: [
+        "failed to fetch codex rate limits: GET https://chatgpt.com/backend-api/wham/usage failed: 503 Service Unavailable; content-type=text/html; body=<a href=/login>Sign in again</a> author",
+        "failed to fetch codex rate limits: GET https://chatgpt.com/backend-api/wham/usage failed: 407 Proxy Authentication Required; content-type=text/html; body=",
+        "failed to fetch codex rate limits: error sending request for url (https://chatgpt.com/backend-api/wham/usage)",
+        "failed to fetch codex rate limits: no snapshots returned",
+        "Request failed",
+    ])
+    func anOutageIsNotASignOut(message: String) {
+        #expect(CodexProvider.error(for: message) == .failed("Could not read Codex usage"))
+    }
+
     @Test func unknownPlanTypeIsCapitalized() {
         #expect(CodexDecoder.planName(planType: "team") == "ChatGPT Business")
         #expect(CodexDecoder.planName(planType: "prolite") == "ChatGPT Prolite")

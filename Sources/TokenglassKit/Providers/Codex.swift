@@ -206,11 +206,7 @@ public struct CodexProvider: UsageProvider {
             throw .failed("Codex did not answer")
         }
         if let message = JSONLineRPC.errorMessage(limits) ?? JSONLineRPC.errorMessage(account) {
-            let lowered = message.lowercased()
-            if lowered.contains("auth") || lowered.contains("login") || lowered.contains("sign") {
-                throw .signedOut(for: .codex)
-            }
-            throw .failed(message)
+            throw Self.error(for: message)
         }
         do {
             let observation = try CodexDecoder.observation(
@@ -227,6 +223,16 @@ public struct CodexProvider: UsageProvider {
         } catch {
             throw .failed("Unexpected Codex response")
         }
+    }
+}
+
+extension CodexProvider {
+    /// Signed out only when Codex says its sign-in is missing, refused or cannot be renewed. Codex
+    /// appends the server's response to some errors; that text is neither searched nor shown.
+    static func error(for message: String) -> ProviderError {
+        let own = message.lowercased().components(separatedBy: "; content-type=")[0]
+        let signedOut = ["authentication required to read", "sign in again", "failed: 401"].contains(where: own.contains)
+        return signedOut ? .signedOut(for: .codex) : .failed("Could not read Codex usage")
     }
 }
 
