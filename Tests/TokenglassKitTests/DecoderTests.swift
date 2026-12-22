@@ -177,9 +177,27 @@ func fixture(_ name: String, extension ext: String = "json") throws -> Data {
         #expect(obs.windows[1].display == .companion(of: "gemini-weekly"))
         // Gemini's empty 5-hour limit still blocks.
         #expect(obs.windows[1].limitReached)
-        // An unused group reports the epoch; that is no reset time.
+        // The epoch is no reset time.
         #expect(obs.windows[2].resetsAt == nil)
         #expect(obs.windows[2].remaining == 1)
+    }
+
+    @Test func onlyAnUnusedFiveHourLimitHasNoCountdown() throws {
+        func windows(_ fraction: String) throws -> [UsageWindow] {
+            let data = Data("""
+            {"status":"SUCCESS","command":{"data":{"groups":[{"name":"Gemini Models","buckets":[
+              {"id":"w","window":"weekly","remaining_fraction":\(fraction),"reset_time":"2026-12-18T14:40:00Z"},
+              {"id":"s","window":"5h","remaining_fraction":\(fraction),"reset_time":"2026-12-11T19:40:00Z"}
+            ]}]}}}
+            """.utf8)
+            return try AntigravityDecoder.observation(usageJSON: data, planName: nil, now: Date(timeIntervalSince1970: 1_797_000_000)).windows
+        }
+        let unused = try windows("1")
+        #expect(unused.map(\.remaining) == [1, 1])
+        #expect(unused[0].resetsAt != nil, "a weekly limit keeps its reset time")
+        #expect(unused[1].resetsAt == nil)
+        // Used, though it still rounds to 0%.
+        #expect(try windows("0.9991").allSatisfy { $0.resetsAt != nil })
     }
 
     @Test func fractionalResetKeepsItsDeadline() throws {

@@ -19,6 +19,12 @@ Applies to commits, pull requests, issues, release notes, documentation and code
 - Pull requests land only through `script/land <pr-number> <reviewed-head-sha>`: a squash merge whose subject is `<title> (#<number>)` and whose body is empty.
 - `script/check-subject` enforces the subject rule; the Test workflow runs it on every pull request, and `main` requires that workflow's `tests` check.
 
+## Cards
+
+- Cards show each main limit, how much is used and when it resets, including 5-hour and monthly
+  lines. Other details go under More.
+- Add a line to the card only to explain a limit, a missing reading or something the user needs to do.
+
 ## Credentials
 
 - Never print, log, commit or paste a token, API key, Keychain value or response body

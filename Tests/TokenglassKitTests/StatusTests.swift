@@ -138,6 +138,7 @@ import Testing
             #expect(ProviderError.signedOut(for: id).message == "Not signed in. Run \(id.signInCommand) in Terminal")
         }
         #expect(ProviderError.signedOut(for: .cursor, expired: true).message == "Session expired. Run cursor-agent login in Terminal")
+        #expect(ProviderID.allCases.filter { $0.renewalHint != nil } == [.openCode], "only OpenCode renews an expired sign-in itself")
         #expect(ProviderID.allCases.map(\.signInCommand) == ["claude auth login", "codex login", "agy", "cursor-agent login", "opencode auth login"])
     }
 
@@ -298,6 +299,17 @@ import Testing
         #expect(DurationText.reset(soon, now: now, timeZone: zone, locale: locale) == "in 1h 32m (10:32\u{202F}PM EST)")
         let later = ISO8601DateFormatter().date(from: "2026-12-11T17:00:00Z")!
         #expect(DurationText.reset(later, now: now, timeZone: zone, locale: locale) == "in 5d 15h (Fri, 12:00\u{202F}PM EST)")
+    }
+
+    @Test func beyondAWeekShowsTheDate() {
+        let now = ISO8601DateFormatter().date(from: "2026-12-06T02:00:00Z")!
+        let zone = TimeZone(identifier: "America/New_York")!
+        func text(_ date: Date) -> String { DurationText.reset(date, now: now, timeZone: zone, locale: Locale(identifier: "en_US")) }
+        #expect(text(now.addingTimeInterval(7 * 86_400)) == "in 7d (Sat, 9:00\u{202F}PM EST)")
+        #expect(text(now.addingTimeInterval(7 * 86_400 + 1)) == "in 7d (Dec 12)")
+        // 11:59 PM and midnight in New York, on the same UTC day.
+        #expect(text(ISO8601DateFormatter().date(from: "2027-01-06T04:59:00Z")!) == "in 31d (Jan 5)")
+        #expect(text(ISO8601DateFormatter().date(from: "2027-01-06T05:00:00Z")!) == "in 31d (Jan 6)")
     }
 
     @Test func aLineUnderABarHasNoClock() {

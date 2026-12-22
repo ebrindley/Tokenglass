@@ -64,10 +64,12 @@ public enum AntigravityDecoder {
             for bucket in group["buckets"] as? [[String: Any]] ?? [] {
                 guard let fraction = (bucket["remaining_fraction"] as? NSNumber)?.doubleValue else { continue }
                 let window = (bucket["window"] as? String) == "5h" ? "5h limit" : "Weekly limit"
-                // An unused group reports the epoch as its reset time.
+                // An unused 5-hour limit has not started: its reset time is always five hours from
+                // now. The epoch stands for no reset time.
+                let unstarted = window == "5h limit" && fraction == 1
                 let reset = (bucket["reset_time"] as? String)
                     .flatMap { precise.date(from: $0) ?? iso.date(from: $0) }
-                    .flatMap { $0.timeIntervalSince1970 > 0 ? $0 : nil }
+                    .flatMap { $0.timeIntervalSince1970 > 0 && !unstarted ? $0 : nil }
                 buckets.append(UsageWindow(
                     id: bucket["id"] as? String ?? "\(groupLabel)-\(window)",
                     label: window, remaining: fraction, resetsAt: reset, limitReached: fraction <= 0

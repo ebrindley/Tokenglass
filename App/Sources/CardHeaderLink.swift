@@ -82,7 +82,9 @@ struct CardHeaderLink: ViewModifier {
 
     private var tooltip: String {
         switch provider {
-        case .claude, .codex: "Open \(provider.displayName) usage page"
+        // Limit resets the user can claim are offered only there; no source Tokenglass reads reports them.
+        case .claude: "Open Claude usage and limit resets"
+        case .codex: "Open Codex usage page"
         case .cursor: "Open Cursor dashboard"
         case .openCode: "Open OpenCode Console"
         case .antigravity: "Open Antigravity"

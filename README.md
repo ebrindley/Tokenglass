@@ -16,8 +16,8 @@ desktop app, if that is installed.
 Tokenglass only reads. It uses your own tools and sign-ins to check your usage with each service
 directly. It installs nothing into those tools and never signs in for you.
 
-A provider appears once its command-line tool is installed. If you're signed out, its card shows the
-command to run in Terminal.
+A provider appears once its command-line tool is installed. If you're signed out, its card shows how
+to sign in again.
 
 Requires macOS 15 or later, on Apple silicon or Intel.
 
