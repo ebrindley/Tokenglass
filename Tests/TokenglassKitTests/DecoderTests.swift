@@ -103,15 +103,17 @@ func fixture(_ name: String, extension ext: String = "json") throws -> Data {
 
 @Suite struct CursorDecoderTests {
     @Test func autoAndApiWindowsResetAtCycleEnd() throws {
-        let obs = try CursorDecoder.observation(usageJSON: fixture("cursor-usage"), planJSON: fixture("cursor-plan"), now: Date())
+        let obs = try CursorDecoder.observation(usageJSON: fixture("cursor-usage"),
+                                                planName: CursorDecoder.planName(planJSON: fixture("cursor-plan")), now: Date())
         #expect(obs.planName == "Cursor Pro")
         #expect(obs.windows.map(\.label) == ["Cursor Models", "Other Models"])
         #expect(abs((obs.windows[1].remaining ?? 0) - 0.8122) < 0.001)
         #expect(obs.windows[0].resetsAt == Date(timeIntervalSince1970: 1_797_060_277))
+        #expect(obs.notes == ["This cycle: $68.34 used, $48.34 of it bonus usage"])
     }
 
     @Test func modelBreakdownSplitsCursorModelsFromOthers() throws {
-        let obs = try CursorDecoder.observation(usageJSON: fixture("cursor-usage"), planJSON: nil,
+        let obs = try CursorDecoder.observation(usageJSON: fixture("cursor-usage"), planName: nil,
                                                 modelsJSON: fixture("cursor-models"), now: Date())
         #expect(obs.windows.flatMap(\.detail).isEmpty)
         let own = try #require(obs.notes.firstIndex(of: "Cursor models:"))
@@ -129,7 +131,7 @@ func fixture(_ name: String, extension ext: String = "json") throws -> Data {
     }
 
     @Test func fullPoolShowsZeroLeftWithoutBlocking() throws {
-        let obs = try CursorDecoder.observation(usageJSON: usage(), planJSON: nil, now: Date(timeIntervalSince1970: 1_790_000_000))
+        let obs = try CursorDecoder.observation(usageJSON: usage(), planName: nil, now: Date(timeIntervalSince1970: 1_790_000_000))
         #expect(obs.windows.map(\.limitReached) == [false, false])
         #expect(obs.windows[0].remaining == 0)
         #expect(obs.windows[0].detail == ["Included usage used up"])
@@ -140,7 +142,7 @@ func fixture(_ name: String, extension ext: String = "json") throws -> Data {
     }
 
     @Test func fullMonthlyFallbackPoolIsNotBlocking() throws {
-        let obs = try CursorDecoder.observation(usageJSON: usage(pools: #""totalPercentUsed":130"#), planJSON: nil, now: Date())
+        let obs = try CursorDecoder.observation(usageJSON: usage(pools: #""totalPercentUsed":130"#), planName: nil, now: Date())
         #expect(obs.windows.map(\.label) == ["Monthly"])
         #expect(!obs.windows[0].limitReached)
         #expect(obs.windows[0].detail == ["Included usage used up"])
@@ -151,36 +153,30 @@ func fixture(_ name: String, extension ext: String = "json") throws -> Data {
         (#"{"limitType":"user","individualLimit":"5000","individualRemaining":"4036"}"#, "On-demand: $9.64 of $50.00 used"),
         (#"{"limitType":"user","individualLimit":"5e3","individualRemaining":"4036"}"#, "On-demand: $9.64 of $50.00 used"),
         (#"{"limitType":"team","pooledLimit":"100000","pooledRemaining":25000}"#, "On-demand: $750.00 of $1000.00 used"),
+        // Nothing left, and nothing used: Cursor leaves the zero out.
+        (#"{"limitType":"user","individualLimit":5000,"individualUsed":5000}"#, "On-demand: $50.00 of $50.00 used"),
+        (#"{"limitType":"user","individualLimit":5000,"individualRemaining":5000}"#, "On-demand: $0.00 of $50.00 used"),
+        (#"{"limitType":"team","pooledLimit":100000,"pooledUsed":75000}"#, "On-demand: $750.00 of $1000.00 used"),
     ])
     func onDemandLineFromSpendLimit(spend: String, line: String) throws {
-        let obs = try CursorDecoder.observation(usageJSON: usage(spend: spend), planJSON: nil, now: Date())
+        let obs = try CursorDecoder.observation(usageJSON: usage(spend: spend), planName: nil, now: Date())
         #expect(obs.lines == [line])
     }
 
     @Test(arguments: [
         #"{"limitType":"user"}"#,
         #"{"limitType":"user","individualLimit":5000}"#,
+        #"{"limitType":"user","individualLimit":0,"individualUsed":0,"individualRemaining":0}"#,
         #"{"limitType":"team","individualLimit":5000,"individualRemaining":4000}"#,
         #"{"limitType":"user","individualLimit":"lots","individualRemaining":"4036"}"#,
         #"{"limitType":"user","individualLimit":"NaN","individualRemaining":"4036"}"#,
         #"{"limitType":"user","individualLimit":true,"individualRemaining":4036}"#,
         #"[]"#,
     ])
-    func noOnDemandLineWithoutLimitAndRemaining(spend: String) throws {
-        let obs = try CursorDecoder.observation(usageJSON: usage(spend: spend), planJSON: nil, now: Date())
+    func noOnDemandLineWithoutALimitAndAnAmount(spend: String) throws {
+        let obs = try CursorDecoder.observation(usageJSON: usage(spend: spend), planName: nil, now: Date())
         #expect(!obs.windows.flatMap(\.detail).contains { $0.hasPrefix("On-demand") })
         #expect(obs.lines.isEmpty)
-    }
-
-    @Test func planNameComesFromTheCLIWhenItAnswers() throws {
-        let about = Data(#"{"cliVersion":"1","subscriptionTier":"Pro","userEmail":"user@example.invalid"}"#.utf8)
-        #expect(CursorDecoder.planName(aboutJSON: about) == "Cursor Pro")
-        #expect(CursorDecoder.planName(aboutJSON: Data(#"{"subscriptionTier":""}"#.utf8)) == nil)
-        #expect(CursorDecoder.planName(aboutJSON: Data(#"{"subscriptionTier":"Unknown"}"#.utf8)) == nil)
-        #expect(CursorDecoder.planName(aboutJSON: Data("not json".utf8)) == nil)
-        let obs = try CursorDecoder.observation(usageJSON: fixture("cursor-usage"), planJSON: fixture("cursor-plan"),
-                                                cliPlanName: "Cursor Ultra", now: Date())
-        #expect(obs.planName == "Cursor Ultra")
     }
 
     @Test func jwtExpiryReadsExpClaim() {
@@ -266,11 +262,11 @@ func fixture(_ name: String, extension ext: String = "json") throws -> Data {
         #expect(Protobuf.firstBytes(Data(bytes), field: 1) == nil)
     }
 
-    @Test func cursorPlanKeyFollowsTheCycleAndIncludedAmount() {
-        func key(_ end: String, _ included: Int) -> String? {
-            CursorDecoder.planKey(usageJSON: Data(#"{"billingCycleEnd":"\#(end)","planUsage":{"includedSpend":\#(included)}}"#.utf8))
+    @Test func cursorPlanKeyFollowsTheCycleAndAllowance() {
+        func key(_ end: String, _ allowance: Int, spent: Int = 0) -> String? {
+            CursorDecoder.planKey(usageJSON: Data(#"{"billingCycleEnd":"\#(end)","planUsage":{"includedSpend":\#(spent),"limit":\#(allowance)}}"#.utf8))
         }
-        #expect(key("1", 2000) == key("1", 2000))
+        #expect(key("1", 2000) == key("1", 2000, spent: 500), "spending does not")
         #expect(key("1", 2000) != key("2", 2000), "a new cycle reads the plan again")
         #expect(key("1", 2000) != key("1", 7000), "an upgrade reads the plan again")
         #expect(CursorDecoder.planKey(usageJSON: Data("{}".utf8)) == nil)
