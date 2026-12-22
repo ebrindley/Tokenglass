@@ -254,24 +254,30 @@ public struct OverallStatus: Sendable, Equatable {
 public enum DurationText {
     /// Reset time in the user's own time zone, which the sources report in UTC:
     /// Time left first, then the local clock: "in 1h 32m (4:59 PM PST)", "in 6d 3h (Fri 9:00 AM PST)".
+    /// Beyond a week it is whole days and the date, "in 16d (Jan 8)", as a weekday would be ambiguous.
     public static func reset(_ date: Date, now: Date, timeZone: TimeZone = .current, locale: Locale = .current) -> String {
-        let formatter = DateFormatter()
-        formatter.timeZone = timeZone
-        formatter.locale = locale
+        if isBeyondAWeek(date, now: now) {
+            return "in \(compact(until: date, now: now)) (\(text(date, "MMMd", timeZone: timeZone, locale: locale)))"
+        }
         let soon = date.timeIntervalSince(now) < 86_400
-        formatter.setLocalizedDateFormatFromTemplate(soon ? "jmmz" : "EEEjmmz")
-        let clock = formatter.string(from: date)
+        let clock = text(date, soon ? "jmmz" : "EEEjmmz", timeZone: timeZone, locale: locale)
         return "in \(short(until: date, now: now)) (\(clock))"
     }
 
     /// For a line under a bar, which has no room for a clock: "in 2h 10m" within a week, and the
     /// date beyond it ("Jan 6"), where a weekday would be ambiguous and the hour matters little.
     public static func lineReset(_ date: Date, now: Date, timeZone: TimeZone = .current, locale: Locale = .current) -> String {
-        guard seconds(until: date, now: now) > 7 * 86_400 else { return "in \(short(until: date, now: now))" }
+        guard isBeyondAWeek(date, now: now) else { return "in \(short(until: date, now: now))" }
+        return text(date, "MMMd", timeZone: timeZone, locale: locale)
+    }
+
+    private static func isBeyondAWeek(_ date: Date, now: Date) -> Bool { seconds(until: date, now: now) > 7 * 86_400 }
+
+    private static func text(_ date: Date, _ template: String, timeZone: TimeZone, locale: Locale) -> String {
         let formatter = DateFormatter()
         formatter.timeZone = timeZone
         formatter.locale = locale
-        formatter.setLocalizedDateFormatFromTemplate("MMMd")
+        formatter.setLocalizedDateFormatFromTemplate(template)
         return formatter.string(from: date)
     }
 

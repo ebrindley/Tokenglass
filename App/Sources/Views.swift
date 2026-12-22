@@ -249,17 +249,16 @@ struct ProviderCard: View {
                 Text("\(snapshot.provider.displayName) reported no limits").font(.subheadline).foregroundStyle(.secondary)
             }
 
+            let lastRead = reading.map { "Last read \(DurationText.ago($0.observedAt, now: now))" }
             if case .signedOut(let command, let expired) = status {
-                SignInNotice(command: command, expired: expired)
+                SignInNotice(command: command, expired: expired, renewal: expired ? snapshot.provider.renewalHint : nil,
+                             lastRead: lastRead)
             } else if let fix = fixText(status) {
                 HStack(spacing: 6) {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(fix).font(.subheadline)
-                        if let reading {
-                            Text("Last read \(DurationText.ago(reading.observedAt, now: now))")
-                                .font(.subheadline).foregroundStyle(.secondary)
-                        }
+                        if let lastRead { Text(lastRead).font(.subheadline).foregroundStyle(.secondary) }
                     }
                     .fixedSize(horizontal: false, vertical: true)
                     Spacer()
@@ -521,21 +520,32 @@ private struct UsagePageLink: View {
 private struct SignInNotice: View {
     let command: String
     let expired: Bool
+    /// Replaces the command where the tool renews its own sign-in.
+    var renewal: String?
+    /// How old the numbers on the card are; nil when it has none.
+    var lastRead: String?
 
     var body: some View {
         HStack(alignment: .top, spacing: 6) {
             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
             VStack(alignment: .leading, spacing: 2) {
-                Text(expired ? "Session expired" : "Not signed in").font(.subheadline.weight(.medium))
-                Text("Run `\(command)` in Terminal").font(.subheadline)
-                    .fixedSize(horizontal: false, vertical: true)
+                if let renewal {
+                    Text(renewal).font(.subheadline)
+                } else {
+                    Text(expired ? "Session expired" : "Not signed in").font(.subheadline.weight(.medium))
+                    Text("Run `\(command)` in Terminal").font(.subheadline)
+                }
+                if let lastRead { Text(lastRead).font(.subheadline).foregroundStyle(.secondary) }
             }
+            .fixedSize(horizontal: false, vertical: true)
             Spacer()
-            Button("Copy") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(command, forType: .string)
+            if renewal == nil {
+                Button("Copy") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(command, forType: .string)
+                }
+                .controlSize(.small)
             }
-            .controlSize(.small)
         }
     }
 }

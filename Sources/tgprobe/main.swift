@@ -28,5 +28,9 @@ do throws(ProviderError) {
     }
     for line in reading.lines + reading.notes { print(" ", line) }
 } catch {
-    print("error:", error.message)
+    if case .signedOut(_, expired: true) = error, let hint = provider.id.renewalHint {
+        print("error:", hint)
+    } else {
+        print("error:", error.message)
+    }
 }

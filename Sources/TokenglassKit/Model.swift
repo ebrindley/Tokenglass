@@ -35,6 +35,9 @@ public enum ProviderID: String, Codable, CaseIterable, Sendable, Identifiable {
         }
     }
 
+    /// What to do about an expired sign-in where the tool renews its own, so signing in again is not needed.
+    public var renewalHint: String? { self == .openCode ? "Open OpenCode to renew its sign-in" : nil }
+
     /// Every limit it reports is monthly. The menu bar compares weekly limits among providers
     /// that are fine, so a monthly share leads only when no weekly one is there.
     var monthlyOnly: Bool { self == .cursor }
