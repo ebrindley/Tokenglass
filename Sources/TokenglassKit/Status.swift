@@ -251,6 +251,16 @@ public struct OverallStatus: Sendable, Equatable {
     }
 }
 
+/// "62%" for a window with 38% left.
+public enum UsedText {
+    public static func percent(_ remaining: Double) -> String { "\(Int(((1 - remaining) * 100).rounded()))%" }
+
+    /// "5h limit reached"; "Fable limit reached" for a label that does not name a limit.
+    public static func reached(_ label: String) -> String {
+        label.lowercased().hasSuffix("limit") ? "\(label) reached" : "\(label) limit reached"
+    }
+}
+
 public enum DurationText {
     /// Reset time in the user's own time zone, which the sources report in UTC:
     /// Time left first, then the local clock: "in 1h 32m (4:59 PM PST)", "in 6d 3h (Fri 9:00 AM PST)".

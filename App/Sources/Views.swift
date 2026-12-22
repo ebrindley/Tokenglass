@@ -550,16 +550,6 @@ private struct SignInNotice: View {
     }
 }
 
-/// "62%" for a window with 38% left.
-enum UsedText {
-    static func percent(_ remaining: Double) -> String { "\(Int(((1 - remaining) * 100).rounded()))%" }
-
-    /// "5h limit reached"; "Fable limit reached" for a label that does not name a limit.
-    static func reached(_ label: String) -> String {
-        label.lowercased().hasSuffix("limit") ? "\(label) reached" : "\(label) limit reached"
-    }
-}
-
 /// A warning triangle, amber when running low and red when nearly out, and a red cross when
 /// out: the warning never rests on colour alone.
 private struct StatusSymbol: View {

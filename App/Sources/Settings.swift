@@ -7,6 +7,7 @@ extension Prefs {
     static let refreshMinutes = "refreshMinutes"
     static let lowPercent = "lowPercent"
     static let notify = "notify"
+    static let postedAlerts = "postedAlerts"
     static let hiddenProviders = "hiddenProviders"
     static let providerOrder = "providerOrder"
 
@@ -58,7 +59,7 @@ struct SettingsView: View {
                 Picker("Warn at", selection: $lowPercent) {
                     ForEach([40, 30, 25, 20, 15, 10], id: \.self) { Text("\(100 - $0)% used").tag($0) }
                 }
-                Toggle("Notify at 90% used and when a plan runs out", isOn: $notify)
+                Toggle("Notify at 90% used and when a limit is reached", isOn: $notify)
             }
             Section("Providers") {
                 // A List inside the Section: the grouped Form does not offer drag-to-reorder.
