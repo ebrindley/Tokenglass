@@ -192,38 +192,39 @@ struct ProviderCard: View {
         }
 
         VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .center, spacing: 10) {
-                ProviderLogo(id: snapshot.provider, size: 22)
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(snapshot.provider.displayName).font(.headline)
-                        .headerLinkArrow()
-                    // Plan line stays blank when the source does not report it.
-                    Text(reading?.planName ?? " ").font(.subheadline).foregroundStyle(.secondary)
-                }
-                Spacer()
-                if let headline, let remaining = headline.remaining {
-                    // A symbol carries the warning, so the number keeps full contrast. A headline
-                    // taken over by a line under a bar, such as the 5-hour limit, names that line
-                    // underneath, where a long name cannot crowd the number. When out, only the
-                    // line that was reached is named: a spend cap can block with no line reached.
-                    let named = !bars.contains { $0.id == headline.id } && (status != .out || headline.limitReached)
-                    HStack(alignment: .firstTextBaseline, spacing: 4) {
-                        StatusSymbol(status: status).font(.callout)
-                        VStack(alignment: .trailing, spacing: 0) {
-                            Text(status == .out ? "Limit reached" : "\(UsedText.percent(remaining)) used")
-                                .font(.title3.monospacedDigit().weight(.semibold))
-                            if named {
-                                Text(headline.label).font(.subheadline).foregroundStyle(.secondary)
+            CardHeaderLink(provider: snapshot.provider) { active in
+                HStack(alignment: .center, spacing: 10) {
+                    ProviderLogo(id: snapshot.provider, size: 22)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(snapshot.provider.displayName).font(.headline)
+                            .headerLinkArrow(visible: active)
+                        // Plan line stays blank when the source does not report it.
+                        Text(reading?.planName ?? " ").font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if let headline, let remaining = headline.remaining {
+                        // A symbol carries the warning, so the number keeps full contrast. A headline
+                        // taken over by a line under a bar, such as the 5-hour limit, names that line
+                        // underneath, where a long name cannot crowd the number. When out, only the
+                        // line that was reached is named: a spend cap can block with no line reached.
+                        let named = !bars.contains { $0.id == headline.id } && (status != .out || headline.limitReached)
+                        HStack(alignment: .firstTextBaseline, spacing: 4) {
+                            StatusSymbol(status: status).font(.callout)
+                            VStack(alignment: .trailing, spacing: 0) {
+                                Text(status == .out ? "Limit reached" : "\(UsedText.percent(remaining)) used")
+                                    .font(.title3.monospacedDigit().weight(.semibold))
+                                if named {
+                                    Text(headline.label).font(.subheadline).foregroundStyle(.secondary)
+                                }
                             }
                         }
+                    } else if status == .out {
+                        Label("Limit reached", systemImage: "xmark.octagon.fill").foregroundStyle(.red)
+                    } else if engine.refreshing.contains(snapshot.provider) {
+                        ProgressView().controlSize(.small)
                     }
-                } else if status == .out {
-                    Label("Limit reached", systemImage: "xmark.octagon.fill").foregroundStyle(.red)
-                } else if engine.refreshing.contains(snapshot.provider) {
-                    ProgressView().controlSize(.small)
                 }
             }
-            .modifier(CardHeaderLink(provider: snapshot.provider))
 
             ForEach(bars) { window in
                 VStack(alignment: .leading, spacing: 2) {
