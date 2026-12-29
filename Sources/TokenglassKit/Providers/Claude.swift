@@ -3,7 +3,21 @@ import Foundation
 /// Claude subscription usage from Claude Code's own `/usage` command, run headless. Tokenglass
 /// never reads Claude's sign-in and never calls Anthropic itself; Claude Code owns both.
 public struct ClaudeProvider: UsageProvider {
-    public let id = ProviderID.claude
+    static let descriptor = ProviderDescriptor(
+        id: .claude, displayName: "Claude", aliases: [],
+        signInCommand: "claude auth login", desktopBundleIDs: ["com.anthropic.claudefordesktop"],
+        downloadURL: URL(string: "https://claude.com/product/claude-code")!,
+        commandLineSetupURL: URL(string: "https://code.claude.com/docs/en/setup")!,
+        downloadLinkTitle: "Claude Code (Pro or higher)",
+        usagePageURL: URL(string: "https://claude.ai/settings/usage")!,
+        headerTooltip: "Open Claude usage and limit resets",
+        logoName: "logo-claude", colorLogoName: nil, tint: 0xD97757,
+        primaryBar: .init(0x2C92E6, contrastLight: 0x1F7BD0, contrastDark: 0x5BB0F5),
+        secondaryBar: .init(0x7BBBF4, contrastLight: 0x4C9BE8, contrastDark: 0xA6D2FA),
+        makeProvider: { ClaudeProvider() }
+    )
+
+    public var id: ProviderID { Self.descriptor.id }
     let home: URL
     let timeout: TimeInterval
     let clock: @Sendable () -> Date

@@ -60,7 +60,8 @@ final class OpenCodeStub: URLProtocol, @unchecked Sendable {
         let weekly = try OpenCodeDecoder.observation(usageJSON: Self.sample, now: Self.now).windows[0]
         #expect(weekly.remaining == 0)
         #expect(!weekly.limitReached)
-        #expect(weekly.detail == [CursorDecoder.includedUsedUp])
+        #expect(weekly.includedUsageExhausted)
+        #expect(weekly.detail == ["Included usage used up"])
     }
 
     @Test func onlyAStartedFiveHourWindowHasACountdown() throws {

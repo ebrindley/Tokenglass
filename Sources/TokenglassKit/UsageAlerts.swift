@@ -105,8 +105,7 @@ public struct UsageAlerts: Codable, Sendable, Equatable {
         return [account] + StatusEvaluator.statusWindows(reading, now: now).compactMap { window in
             guard window.limitReached || window.remaining != nil else { return nil }
             let remaining = window.remaining ?? 0
-            // A full pool of Cursor's or OpenCode Go's included usage is not a block.
-            let usedUp = [.cursor, .openCode].contains(snapshot.provider) && remaining <= 0
+            let usedUp = window.includedUsageExhausted
             let level: Level? = window.limitReached ? .reached : usedUp ? .usedUp
                 : StatusEvaluator.level(remaining: remaining, policy: policy) == .critical ? .nearLimit : nil
             let name = name(of: window, in: reading)

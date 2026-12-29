@@ -166,7 +166,21 @@ public enum CodexDecoder {
 /// Talks to `codex app-server` over stdio, one short-lived process per refresh.
 /// Codex owns its sign-in and token renewal; Tokenglass only asks for the account and limits.
 public struct CodexProvider: UsageProvider {
-    public let id = ProviderID.codex
+    static let descriptor = ProviderDescriptor(
+        id: .codex, displayName: "Codex", aliases: [],
+        signInCommand: "codex login", desktopBundleIDs: [CodexLocator.desktopAppBundleID],
+        downloadURL: URL(string: "https://chatgpt.com/codex")!,
+        commandLineSetupURL: URL(string: "https://learn.chatgpt.com/docs/cli")!,
+        downloadLinkTitle: nil,
+        usagePageURL: URL(string: "https://chatgpt.com/settings/usage?tab=overview")!,
+        headerTooltip: "Open Codex usage page",
+        logoName: "logo-openai", colorLogoName: nil, tint: nil,
+        primaryBar: .init(0x222529, dark: 0xECECEC, contrastLight: 0x222529, contrastDark: 0xECECEC),
+        secondaryBar: nil,
+        makeProvider: { CodexProvider() }
+    )
+
+    public var id: ProviderID { Self.descriptor.id }
     let home: URL
     let timeout: Duration
     let apps: DesktopApps
@@ -245,20 +259,6 @@ enum CodexLocator {
         var environment: [String: String]
     }
 
-    static func searchDirectories(home: URL) -> [URL] {
-        let h = home.path
-        return ["\(h)/.npm-global/bin", "/opt/homebrew/bin", "/usr/local/bin", "\(h)/.local/bin",
-                "\(h)/.bun/bin", "\(h)/.volta/bin", "\(h)/.cargo/bin"].map { URL(fileURLWithPath: $0) }
-    }
-
-    /// GUI apps start with a minimal PATH; tools launched from here need the usual install places.
-    static func environment(home: URL) -> [String: String] {
-        var environment = ProcessInfo.processInfo.environment
-        let extraPath = searchDirectories(home: home).map(\.path).joined(separator: ":")
-        environment["PATH"] = extraPath + ":" + (environment["PATH"] ?? "/usr/bin:/bin")
-        return environment
-    }
-
     /// The Codex desktop app (never the ChatGPT app) bundles the same CLI.
     static let desktopAppBundleID = "com.openai.codex"
 
@@ -266,26 +266,17 @@ enum CodexLocator {
     static func executable(home: URL, apps: DesktopApps) -> Launch? {
         if let launch = executable(home: home) { return launch }
         guard let app = apps.url(bundleID: desktopAppBundleID),
-              isInApplications(app, home: home) else { return nil }
+              DesktopApps.isInApplications(app, home: home) else { return nil }
         let bundled = app.appendingPathComponent("Contents/Resources/codex-cli/bin/codex")
         guard FileManager.default.isExecutableFile(atPath: bundled.path) else { return nil }
-        return Launch(url: bundled, arguments: [], environment: environment(home: home))
-    }
-
-    /// LaunchServices also lists apps that were never opened, such as one inside a download or
-    /// a mounted disk image, and Tokenglass runs the bundled CLI without asking. Only an app the
-    /// user installed in an Applications folder is trusted with that.
-    static func isInApplications(_ app: URL, home: URL) -> Bool {
-        let parent = app.resolvingSymlinksInPath().deletingLastPathComponent().path
-        return [URL(fileURLWithPath: "/Applications"), home.appendingPathComponent("Applications")]
-            .contains { $0.resolvingSymlinksInPath().path == parent }
+        return Launch(url: bundled, arguments: [], environment: CommandLineTool.environment(home: home))
     }
 
     static func executable(home: URL) -> Launch? {
         let fm = FileManager.default
-        let environment = environment(home: home)
+        let environment = CommandLineTool.environment(home: home)
 
-        for directory in searchDirectories(home: home) {
+        for directory in CommandLineTool.searchDirectories(home: home) {
             let candidate = directory.appendingPathComponent("codex")
             guard fm.isExecutableFile(atPath: candidate.path) else { continue }
             let resolved = candidate.resolvingSymlinksInPath()

@@ -34,6 +34,14 @@ import Testing
         #expect(StatusEvaluator.status(of: snapshot(remaining: [0.4], blocked: true), now: now, policy: policy) == .out)
     }
 
+    @Test func aFullyUsedQuotaIsNotNecessarilyIncludedUsage() {
+        let quota = UsageWindow.fromUsedPercent(id: "q", label: "Quota", usedPercent: 100, resetsAt: nil)
+        #expect(!quota.limitReached)
+        #expect(!quota.includedUsageExhausted)
+        let partial = UsageWindow.includedUsage(id: "i", label: "Included", usedPercent: 99.9, resetsAt: nil)
+        #expect(!partial.includedUsageExhausted)
+    }
+
     @Test func passedResetClearsOut() {
         let past = snapshot(remaining: [0.0], blocked: true, reached: true, resetIn: -10)
         let status = OverallStatus.compute([past], now: now, policy: policy)
@@ -139,7 +147,10 @@ import Testing
         }
         #expect(ProviderError.signedOut(for: .cursor, expired: true).message == "Session expired. Run cursor-agent login in Terminal")
         #expect(ProviderID.allCases.filter { $0.renewalHint != nil } == [.openCode], "only OpenCode renews an expired sign-in itself")
-        #expect(ProviderID.allCases.map(\.signInCommand) == ["claude auth login", "codex login", "agy", "cursor-agent login", "opencode auth login"])
+        let savedIDs = ["claude", "codex", "antigravity", "cursor", "openCode"]
+        let existing = ProviderID.allCases.filter { savedIDs.contains($0.rawValue) }
+        #expect(existing.map(\.rawValue) == savedIDs)
+        #expect(existing.map(\.signInCommand) == ["claude auth login", "codex login", "agy", "cursor-agent login", "opencode auth login"])
     }
 
     @Test func overallPicksWorstThenLeastLeft() {
@@ -265,8 +276,9 @@ import Testing
 
     @Test func savedOrderIsNormalised() {
         #expect(ProviderID.ordered([]) == ProviderID.allCases)
-        #expect(ProviderID.ordered(["cursor", "bogus", "codex", "cursor"]) == [.cursor, .codex, .claude, .antigravity, .openCode])
-        #expect(ProviderID.ordered(["antigravity"]) == [.antigravity, .claude, .codex, .cursor, .openCode])
+        let rest = ProviderID.allCases.filter { $0 != .cursor && $0 != .codex }
+        #expect(ProviderID.ordered(["cursor", "bogus", "codex", "cursor"]) == [.cursor, .codex] + rest)
+        #expect(ProviderID.ordered(["antigravity"]) == [.antigravity] + ProviderID.allCases.filter { $0 != .antigravity })
     }
 
     @Test func durations() {

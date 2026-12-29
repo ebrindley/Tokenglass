@@ -101,10 +101,11 @@ private func settle(_ condition: @MainActor () -> Bool) async {
     @Test func cardsFollowTheOrder() {
         let providers = ProviderID.allCases.map { StubProvider($0, result: .success(reading($0))) }
         let engine = UsageEngine(providers: providers)
-        #expect(engine.cards.map(\.provider) == [.claude, .codex, .antigravity, .cursor, .openCode])
+        #expect(engine.cards.map(\.provider) == ProviderID.allCases)
 
         engine.order = [.cursor, .claude, .antigravity, .codex]
-        #expect(engine.cards.map(\.provider) == [.cursor, .claude, .antigravity, .codex, .openCode])
+        let omitted = ProviderID.allCases.filter { !engine.order.contains($0) }
+        #expect(engine.cards.map(\.provider) == engine.order + omitted)
         #expect(engine.visible.map(\.provider) == ProviderID.allCases, "menu bar and notifications keep the default order")
 
         engine.enabled = [.codex, .cursor]

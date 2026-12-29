@@ -6,7 +6,21 @@ import SQLite3
 /// renews the sign-in and never writes OpenCode's files. The request is the one OpenCode makes
 /// for its own usage view, with the same headers.
 public struct OpenCodeProvider: UsageProvider {
-    public let id = ProviderID.openCode
+    static let descriptor = ProviderDescriptor(
+        id: .openCode, displayName: "OpenCode", aliases: [],
+        signInCommand: "opencode auth login", desktopBundleIDs: ["ai.opencode.desktop"],
+        downloadURL: URL(string: "https://opencode.ai/download")!,
+        commandLineSetupURL: URL(string: "https://opencode.ai/docs/")!,
+        downloadLinkTitle: nil,
+        renewalHint: "Open OpenCode to renew its sign-in", homePageURL: URL(string: "https://opencode.ai/console/")!,
+        headerTooltip: "Open OpenCode Console",
+        logoName: "logo-opencode", colorLogoName: nil, tint: nil,
+        primaryBar: .init(0x3B5CF6, dark: 0x4F8BFF, contrastLight: 0x2C48D8, contrastDark: 0x7BA2FF),
+        secondaryBar: .init(0x8FA8FF, dark: 0x7BA2FF, contrastLight: 0x5F7DEB, contrastDark: 0xA8BCFF),
+        makeProvider: { OpenCodeProvider() }
+    )
+
+    public var id: ProviderID { Self.descriptor.id }
     let home: URL
     let environment: [String: String]
     let session: URLSession
@@ -15,7 +29,7 @@ public struct OpenCodeProvider: UsageProvider {
 
     public init(home: URL = FileManager.default.homeDirectoryForCurrentUser,
                 environment: [String: String] = ProcessInfo.processInfo.environment,
-                session: URLSession = CursorProvider.defaultSession, apps: DesktopApps = .system,
+                session: URLSession = ProviderHTTP.defaultSession, apps: DesktopApps = .system,
                 clock: @escaping @Sendable () -> Date = Date.init) {
         self.home = home
         self.environment = environment
@@ -235,9 +249,8 @@ public enum OpenCodeDecoder {
             // started window can still read 0%. The margin allows for clock skew.
             let unstarted = window.key == "rolling" && !full && used == 0 && reset.timeIntervalSince(now) > 5 * 3_600 - 120
             let shownReset = unstarted ? nil : reset
-            return .fromUsedPercent(id: window.id, label: window.label, usedPercent: full ? max(used, 100) : used,
-                                    resetsAt: shownReset, display: window.key == "weekly" ? .bar : .companion(of: "weekly"),
-                                    detail: full ? [CursorDecoder.includedUsedUp] : [])
+            return .includedUsage(id: window.id, label: window.label, usedPercent: full ? max(used, 100) : used,
+                                  resetsAt: shownReset, display: window.key == "weekly" ? .bar : .companion(of: "weekly"))
         }
         return UsageReading(provider: .openCode, planName: planName, observedAt: now, windows: result)
     }

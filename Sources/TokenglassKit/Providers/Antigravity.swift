@@ -4,7 +4,19 @@ import SQLite3
 /// Antigravity quota from `agy usage --json`, which asks Google with the CLI's own sign-in.
 /// The plan name is not in that answer; it comes from the user status Antigravity caches.
 public struct AntigravityProvider: UsageProvider {
-    public let id = ProviderID.antigravity
+    static let descriptor = ProviderDescriptor(
+        id: .antigravity, displayName: "Antigravity", aliases: ["agy"],
+        signInCommand: "agy", desktopBundleIDs: ["com.google.antigravity", "com.google.antigravity-ide"],
+        downloadURL: URL(string: "https://antigravity.google/download")!,
+        commandLineSetupURL: URL(string: "https://antigravity.google/docs/cli")!,
+        downloadLinkTitle: nil,
+        logoName: "logo-gemini", colorLogoName: "logo-gemini-color", tint: 0x447EF2,
+        primaryBar: .init(0x75A661, contrastLight: 0x5E9149, contrastDark: 0x8CC277),
+        secondaryBar: .init(0xA8CC99, contrastLight: 0x76A85F, contrastDark: 0xC4E0B8),
+        makeProvider: { AntigravityProvider() }
+    )
+
+    public var id: ProviderID { Self.descriptor.id }
     let home: URL
     let timeout: TimeInterval
     let apps: DesktopApps
@@ -27,7 +39,7 @@ public struct AntigravityProvider: UsageProvider {
         // --log-file keeps each refresh from leaving a new log file behind.
         guard let result = await ProcessRunner.runAsync(
             executable: agy, arguments: ["--log-file", "/dev/null", "usage", "--json"],
-            environment: CodexLocator.environment(home: home), timeout: timeout
+            environment: CommandLineTool.environment(home: home), timeout: timeout
         ) else { throw .failed("Could not start agy") }
         do {
             return try AntigravityDecoder.observation(usageJSON: result.output, planName: plan, now: Date())
