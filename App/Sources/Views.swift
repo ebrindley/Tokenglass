@@ -104,7 +104,7 @@ private struct NothingInstalled: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("No supported AI tools found").font(.subheadline.weight(.medium))
-            ForEach(ProviderID.allCases) { id in
+            ForEach(ProviderID.defaultCardOrder) { id in
                 HStack(spacing: 10) {
                     ProviderLogo(id: id, size: 18)
                     Text(id.displayName)

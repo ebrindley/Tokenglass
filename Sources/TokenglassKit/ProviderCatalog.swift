@@ -5,12 +5,18 @@ public enum ProviderID: String, Codable, CaseIterable, Sendable, Identifiable {
 
     public var id: String { rawValue }
 
+    /// Card order is independent of the registration order that breaks ties in the menu bar.
+    public static let defaultCardOrder: [ProviderID] = {
+        let preferred: [ProviderID] = [.claude, .codex, .antigravity, .copilot, .openCode, .cursor, .grok]
+        return preferred + allCases.filter { !preferred.contains($0) }
+    }()
+
     /// Turns a saved list of raw IDs into a full order: unknown and repeated IDs are dropped,
     /// and providers missing from the list (a newer one) follow in default order.
     public static func ordered(_ raw: [String]) -> [ProviderID] {
         var seen = Set<ProviderID>()
         var result = raw.compactMap(ProviderID.init(rawValue:)).filter { seen.insert($0).inserted }
-        result += allCases.filter { !seen.contains($0) }
+        result += defaultCardOrder.filter { !seen.contains($0) }
         return result
     }
 

@@ -275,10 +275,12 @@ import Testing
     }
 
     @Test func savedOrderIsNormalised() {
-        #expect(ProviderID.ordered([]) == ProviderID.allCases)
-        let rest = ProviderID.allCases.filter { $0 != .cursor && $0 != .codex }
+        let defaults: [ProviderID] = [.claude, .codex, .antigravity, .copilot, .openCode, .cursor, .grok]
+        #expect(ProviderID.ordered([]) == defaults)
+        let rest = defaults.filter { $0 != .cursor && $0 != .codex }
         #expect(ProviderID.ordered(["cursor", "bogus", "codex", "cursor"]) == [.cursor, .codex] + rest)
-        #expect(ProviderID.ordered(["antigravity"]) == [.antigravity] + ProviderID.allCases.filter { $0 != .antigravity })
+        let saved = ["openCode", "cursor", "claude", "antigravity", "codex"]
+        #expect(ProviderID.ordered(saved).map(\.rawValue) == saved + ["copilot", "grok"])
     }
 
     @Test func durations() {
