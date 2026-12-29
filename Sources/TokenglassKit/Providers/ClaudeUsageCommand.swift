@@ -32,16 +32,8 @@ enum ClaudeUsageCommand {
         return "\(resolved.path)@\(Int(modified))"
     }
 
-    /// Only what Claude Code needs to find its own sign-in; nothing else from the app's environment.
     static func environment(home: URL, base: [String: String] = ProcessInfo.processInfo.environment) -> [String: String] {
-        var environment: [String: String] = [:]
-        for key in ["HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "TMPDIR", "SHELL"] {
-            if let value = base[key], !value.isEmpty { environment[key] = value }
-        }
-        if environment["HOME"] == nil { environment["HOME"] = home.path }
-        environment["PATH"] = (CommandLineTool.searchDirectories(home: home).map(\.path) + ["/usr/bin", "/bin", "/usr/sbin", "/sbin"])
-            .joined(separator: ":")
-        return environment
+        CommandLineTool.loginEnvironment(home: home, base: base)
     }
 
     /// Runs in a fresh empty directory so Claude Code finds no project to load, removed afterwards.

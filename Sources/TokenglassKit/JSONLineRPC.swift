@@ -13,10 +13,23 @@ enum JSONLineRPC {
         awaiting ids: Set<Int>,
         timeout: Duration
     ) async throws -> [Int: Data] {
+        try await withProcess(executable: executable, arguments: arguments, environment: environment, timeout: timeout) {
+            input, reader, deadline in
+            try await readLines(input: input, reader: reader, deadline: deadline, requests: requests, awaiting: ids)
+        }
+    }
+
+    /// Both protocols need a deadline even if a descendant holds the server's output pipe open.
+    static func withProcess<T: Sendable>(
+        executable: URL, arguments: [String], environment: [String: String],
+        currentDirectory: URL? = nil, timeout: Duration,
+        exchange: (FileHandle, FileHandle, ContinuousClock.Instant) async throws -> T
+    ) async throws -> T {
         let process = Process()
         process.executableURL = executable
         process.arguments = arguments
         process.environment = environment
+        if let currentDirectory { process.currentDirectoryURL = currentDirectory }
         let stdin = Pipe(), stdout = Pipe()
         process.standardInput = stdin
         process.standardOutput = stdout
@@ -35,9 +48,11 @@ enum JSONLineRPC {
             guard flags >= 0, fcntl(fd, F_SETFL, flags | O_NONBLOCK) == 0 else { throw RPCError.launchFailed }
         }
 
-        // A helper may inherit stdout and keep it open after the server exits. A blocking
-        // FileHandle reader would keep the timeout's task group waiting for that helper.
-        let deadline = ContinuousClock.now.advanced(by: timeout)
+        return try await exchange(input, reader, ContinuousClock.now.advanced(by: timeout))
+    }
+
+    private static func readLines(input: FileHandle, reader: FileHandle, deadline: ContinuousClock.Instant,
+                                  requests: [String], awaiting ids: Set<Int>) async throws -> [Int: Data] {
         let payload = Data((requests.joined(separator: "\n") + "\n").utf8)
         var sent = 0
         var buffer = [UInt8](repeating: 0, count: 16_384)
