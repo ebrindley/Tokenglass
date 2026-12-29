@@ -134,6 +134,8 @@ func fixture(_ name: String, extension ext: String = "json") throws -> Data {
         let obs = try CursorDecoder.observation(usageJSON: usage(), planName: nil, now: Date(timeIntervalSince1970: 1_790_000_000))
         #expect(obs.windows.map(\.limitReached) == [false, false])
         #expect(obs.windows[0].remaining == 0)
+        #expect(obs.windows[0].includedUsageExhausted)
+        #expect(!obs.windows[1].includedUsageExhausted)
         #expect(obs.windows[0].detail == ["Included usage used up"])
         #expect(obs.windows[1].detail.isEmpty)
         let snapshot = ProviderSnapshot(provider: .cursor, available: true, observation: obs)

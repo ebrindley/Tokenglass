@@ -112,7 +112,7 @@ private struct NothingInstalled: View {
                     if engine.snapshots[id]?.desktopApp == true {
                         Link("Install the command-line tool", destination: id.commandLineSetupURL)
                     } else {
-                        Link(id == .claude ? "Claude Code (Pro or higher)" : "Get \(id.displayName)", destination: id.downloadURL)
+                        Link(id.descriptor.downloadLinkTitle ?? "Get \(id.displayName)", destination: id.downloadURL)
                     }
                 }
                 .font(.callout)
@@ -440,35 +440,12 @@ struct VendorColors {
 
     var bar: Color { second ? light : main }
 
-    var main: Color {
-        switch provider {
-        case .claude: .vendor(0x2C92E6, contrastLight: 0x1F7BD0, contrastDark: 0x5BB0F5)
-        case .cursor: .vendor(0x93B1CC, contrastLight: 0x6A8CAE, contrastDark: 0xB3CBE0)
-        case .antigravity: .vendor(0x75A661, contrastLight: 0x5E9149, contrastDark: 0x8CC277)
-        // ChatGPT's near-black bar; near-white on a dark background, where black would vanish.
-        case .codex: .vendor(0x222529, dark: 0xECECEC, contrastLight: 0x222529, contrastDark: 0xECECEC)
-        // OpenCode's console usage bars are blue, not the greys of its logo.
-        case .openCode: .vendor(0x3B5CF6, dark: 0x4F8BFF, contrastLight: 0x2C48D8, contrastDark: 0x7BA2FF)
-        }
-    }
+    var main: Color { color(provider.descriptor.primaryBar) }
 
-    /// Claude's Fable blue, Cursor's Other Models grey, a lighter Antigravity green.
-    var light: Color {
-        switch provider {
-        case .claude: .vendor(0x7BBBF4, contrastLight: 0x4C9BE8, contrastDark: 0xA6D2FA)
-        case .cursor: .vendor(0x7E7E7E, contrastLight: 0x6E6E6E, contrastDark: 0x9A9A9A)
-        case .antigravity: .vendor(0xA8CC99, contrastLight: 0x76A85F, contrastDark: 0xC4E0B8)
-        case .codex: main.opacity(0.45)
-        case .openCode: .vendor(0x8FA8FF, dark: 0x7BA2FF, contrastLight: 0x5F7DEB, contrastDark: 0xA8BCFF)
-        }
-    }
-}
+    var light: Color { provider.descriptor.secondaryBar.map(color) ?? main.opacity(0.45) }
 
-extension Color {
-    /// A vendor colour with the deeper (light mode) and brighter (dark mode) shades used when
-    /// Increase Contrast is on.
-    static func vendor(_ light: UInt32, dark: UInt32? = nil, contrastLight: UInt32, contrastDark: UInt32) -> Color {
-        Color(nsColor: .adaptive(light, dark: dark ?? light, contrastLight: contrastLight, contrastDark: contrastDark))
+    private func color(_ bar: ProviderDescriptor.BarColor) -> Color {
+        Color(nsColor: .adaptive(bar.light, dark: bar.dark, contrastLight: bar.contrastLight, contrastDark: bar.contrastDark))
     }
 }
 

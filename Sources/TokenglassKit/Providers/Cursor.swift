@@ -5,7 +5,21 @@ import Foundation
 /// CLI's current token is the fallback when no key is stored. Nothing is written back.
 /// Dashboard calls identify themselves the way the Cursor CLI's `/usage` screen does.
 public struct CursorProvider: UsageProvider {
-    public let id = ProviderID.cursor
+    static let descriptor = ProviderDescriptor(
+        id: .cursor, displayName: "Cursor", aliases: [],
+        signInCommand: "cursor-agent login", desktopBundleIDs: ["com.todesktop.230313mzl4w4u92"],
+        downloadURL: URL(string: "https://cursor.com/download")!,
+        commandLineSetupURL: URL(string: "https://cursor.com/cli")!,
+        downloadLinkTitle: nil,
+        monthlyOnly: true, homePageURL: URL(string: "https://cursor.com/dashboard/")!,
+        headerTooltip: "Open Cursor dashboard",
+        logoName: "logo-cursor", colorLogoName: nil, tint: nil,
+        primaryBar: .init(0x93B1CC, contrastLight: 0x6A8CAE, contrastDark: 0xB3CBE0),
+        secondaryBar: .init(0x7E7E7E, contrastLight: 0x6E6E6E, contrastDark: 0x9A9A9A),
+        makeProvider: { CursorProvider() }
+    )
+
+    public var id: ProviderID { Self.descriptor.id }
     let home: URL
     let session: URLSession
     let tokens: CursorTokenCache
@@ -21,14 +35,7 @@ public struct CursorProvider: UsageProvider {
         self.apps = apps
     }
 
-    /// The request timeout only covers a stall between packets; the resource timeout bounds a
-    /// whole call, so a response that trickles in cannot hold a refresh open.
-    public static let defaultSession: URLSession = {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.timeoutIntervalForRequest = 20
-        configuration.timeoutIntervalForResource = 30
-        return URLSession(configuration: configuration)
-    }()
+    public static let defaultSession = ProviderHTTP.defaultSession
 
     public func forgetCachedDetails() async {
         await tokens.clear()
@@ -211,11 +218,8 @@ public enum CursorDecoder {
         let models = modelCosts(modelsJSON, cursorModels: cursorModels)
         let own = models.filter(\.isCursorModel), other = models.filter { !$0.isCursorModel }
 
-        // These are pools of included usage. A full pool shows 100% used (orange); Cursor keeps
-        // working, billing on-demand or slowing down, so it is never reported as blocking.
         func pool(_ id: String, _ label: String, _ used: Double) -> UsageWindow {
-            .fromUsedPercent(id: id, label: label, usedPercent: used, resetsAt: reset,
-                             detail: used >= 100 ? [includedUsedUp] : [])
+            .includedUsage(id: id, label: label, usedPercent: used, resetsAt: reset)
         }
         var windows: [UsageWindow] = []
         if let auto = percent("autoPercentUsed") { windows.append(pool("auto", "Cursor Models", auto)) }
@@ -253,7 +257,7 @@ public enum CursorDecoder {
     }
 
     /// What the notification and card say when a pool is full but Cursor is not blocked.
-    public static let includedUsedUp = "Included usage used up"
+    public static let includedUsedUp = UsageWindow.includedUsedUp
 
     /// "On-demand: $9.64 of $50.00 used" from the spending limit and the amount used, or what is
     /// left when that is missing. Cursor leaves out amounts that are zero, so one that is missing is

@@ -4,33 +4,8 @@ import TokenglassKit
 
 /// Provider logos (template vectors in the asset catalog) and their colours.
 enum Brand {
-    static func logoName(_ id: ProviderID) -> String {
-        switch id {
-        case .claude: "logo-claude"
-        case .codex: "logo-openai"
-        case .antigravity: "logo-gemini"
-        case .cursor: "logo-cursor"
-        case .openCode: "logo-opencode"
-        }
-    }
-
-    /// Nil means "use the label colour" (OpenAI, Cursor and OpenCode marks are monochrome).
-    static func tint(_ id: ProviderID) -> NSColor? {
-        switch id {
-        case .claude: NSColor(srgbRed: 0xD9 / 255, green: 0x77 / 255, blue: 0x57 / 255, alpha: 1)
-        case .antigravity: NSColor(srgbRed: 0x44 / 255, green: 0x7E / 255, blue: 0xF2 / 255, alpha: 1)
-        case .codex, .cursor, .openCode: nil
-        }
-    }
-
-    /// A full-colour mark, drawn as is in the panel, for providers whose logo is multicoloured.
-    /// The menu bar keeps the one-colour logo.
-    static func colorLogoName(_ id: ProviderID) -> String? {
-        id == .antigravity ? "logo-gemini-color" : nil
-    }
-
     static func logoImage(_ id: ProviderID) -> NSImage? {
-        NSImage(named: logoName(id))
+        id.descriptor.logoName.flatMap { NSImage(named: $0) }
     }
 
     /// The logo filled with one colour, for AppKit drawing (the menu bar glyph).
@@ -103,21 +78,16 @@ struct ProviderLogo: View {
     var size: CGFloat = 18
 
     var body: some View {
-        if let color = Brand.colorLogoName(id) {
-            Image(color)
-                .resizable()
-                .renderingMode(.original)
-                .scaledToFit()
-                .frame(width: size, height: size)
-                .accessibilityHidden(true)
-        } else {
-            Image(Brand.logoName(id))
-                .resizable()
-                .renderingMode(.template)
-                .scaledToFit()
-                .frame(width: size, height: size)
-                .foregroundStyle(Brand.tint(id).map { Color(nsColor: $0) } ?? Color.primary)
-                .accessibilityHidden(true)
-        }
+        let descriptor = id.descriptor
+        let fullColor = descriptor.colorLogoName.flatMap { NSImage(named: $0) }
+        let mark = fullColor ?? Brand.logoImage(id)
+        let image = mark.map { Image(nsImage: $0) } ?? Image(systemName: "hourglass")
+        image
+            .resizable()
+            .renderingMode(fullColor == nil ? .template : .original)
+            .scaledToFit()
+            .frame(width: size, height: size)
+            .foregroundStyle(descriptor.tint.map { Color(nsColor: NSColor(hex: $0)) } ?? Color.primary)
+            .accessibilityHidden(true)
     }
 }

@@ -75,12 +75,15 @@ import Testing
     @Test(arguments: [ProviderID.cursor, .openCode])
     func fullIncludedUsageIsItsOwnLevel(provider: ProviderID) throws {
         var alerts = UsageAlerts()
-        #expect(check(&alerts, snapshot([window("auto", "Cursor Models", used: 92)], provider)) != nil)
-        let full = try #require(check(&alerts, snapshot([window("auto", "Cursor Models", used: 100, resetsIn: nil)], provider)))
+        func included(_ used: Double) -> UsageWindow {
+            .includedUsage(id: "auto", label: "Cursor Models", usedPercent: used, resetsAt: nil)
+        }
+        #expect(check(&alerts, snapshot([included(92)], provider)) != nil)
+        let full = try #require(check(&alerts, snapshot([included(100)], provider)))
         #expect(full.title == "\(provider.displayName) included usage is used up")
         #expect(full.body == "Cursor Models: 100% of included usage.")
         #expect(!full.playsSound)
-        #expect(check(&alerts, snapshot([window("auto", "Cursor Models", used: 100)], provider)) == nil)
+        #expect(check(&alerts, snapshot([included(100)], provider)) == nil)
     }
 
     @Test func aFullLimitThatDoesNotBlockIsNotReached() {

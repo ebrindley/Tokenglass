@@ -39,7 +39,7 @@ enum ClaudeUsageCommand {
             if let value = base[key], !value.isEmpty { environment[key] = value }
         }
         if environment["HOME"] == nil { environment["HOME"] = home.path }
-        environment["PATH"] = (CodexLocator.searchDirectories(home: home).map(\.path) + ["/usr/bin", "/bin", "/usr/sbin", "/sbin"])
+        environment["PATH"] = (CommandLineTool.searchDirectories(home: home).map(\.path) + ["/usr/bin", "/bin", "/usr/sbin", "/sbin"])
             .joined(separator: ":")
         return environment
     }

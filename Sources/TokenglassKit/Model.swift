@@ -1,114 +1,5 @@
 import Foundation
 
-public enum ProviderID: String, Codable, CaseIterable, Sendable, Identifiable {
-    case claude, codex, antigravity, cursor, openCode
-
-    public var id: String { rawValue }
-
-    /// Turns a saved list of raw IDs into a full order: unknown and repeated IDs are dropped,
-    /// and providers missing from the list (a newer one) follow in default order.
-    public static func ordered(_ raw: [String]) -> [ProviderID] {
-        var seen = Set<ProviderID>()
-        var result = raw.compactMap(ProviderID.init(rawValue:)).filter { seen.insert($0).inserted }
-        result += allCases.filter { !seen.contains($0) }
-        return result
-    }
-
-    public var displayName: String {
-        switch self {
-        case .claude: "Claude"
-        case .codex: "Codex"
-        case .antigravity: "Antigravity"
-        case .cursor: "Cursor"
-        case .openCode: "OpenCode"
-        }
-    }
-
-    /// What the user runs in Terminal to sign in. Tokenglass never runs it.
-    public var signInCommand: String {
-        switch self {
-        case .claude: "claude auth login"
-        case .codex: "codex login"
-        case .antigravity: "agy"
-        case .cursor: "cursor-agent login"
-        case .openCode: "opencode auth login"
-        }
-    }
-
-    /// What to do about an expired sign-in where the tool renews its own, so signing in again is not needed.
-    public var renewalHint: String? { self == .openCode ? "Open OpenCode to renew its sign-in" : nil }
-
-    /// Every limit it reports is monthly. The menu bar compares weekly limits among providers
-    /// that are fine, so a monthly share leads only when no weekly one is there.
-    var monthlyOnly: Bool { self == .cursor }
-
-    /// Desktop apps from the same vendor. They do not give Tokenglass a usage source,
-    /// but they tell the empty states to point at the command-line tool instead.
-    var desktopBundleIDs: [String] {
-        switch self {
-        case .claude: ["com.anthropic.claudefordesktop"]
-        case .codex: ["com.openai.codex"]
-        case .antigravity: ["com.google.antigravity", "com.google.antigravity-ide"]
-        case .cursor: ["com.todesktop.230313mzl4w4u92"]
-        case .openCode: ["ai.opencode.desktop"]
-        }
-    }
-
-    public var downloadURL: URL {
-        switch self {
-        case .claude: URL(string: "https://claude.com/product/claude-code")!
-        case .codex: URL(string: "https://chatgpt.com/codex")!
-        case .antigravity: URL(string: "https://antigravity.google/download")!
-        case .cursor: URL(string: "https://cursor.com/download")!
-        case .openCode: URL(string: "https://opencode.ai/download")!
-        }
-    }
-
-    public var commandLineSetupURL: URL {
-        switch self {
-        case .claude: URL(string: "https://code.claude.com/docs/en/setup")!
-        case .codex: URL(string: "https://learn.chatgpt.com/docs/cli")!
-        case .antigravity: URL(string: "https://antigravity.google/docs/cli")!
-        case .cursor: URL(string: "https://cursor.com/cli")!
-        case .openCode: URL(string: "https://opencode.ai/docs/")!
-        }
-    }
-
-    /// The vendor's own page for usage, where its resets and extra usage are offered. Tokenglass only
-    /// opens it. Nil where no such page is confirmed: Antigravity shows usage only in its app.
-    public var usagePageURL: URL? {
-        switch self {
-        case .claude: URL(string: "https://claude.ai/settings/usage")!
-        case .codex: URL(string: "https://chatgpt.com/settings/usage?tab=overview")!
-        case .antigravity, .cursor, .openCode: nil
-        }
-    }
-
-    /// Where the top of a provider's card leads. It is separate from `usagePageURL`, which also drives
-    /// the near-limit link and notification clicks. Nil for Antigravity, which shows usage only in its app.
-    public var homePageURL: URL? {
-        switch self {
-        case .claude, .codex: usagePageURL
-        case .cursor: URL(string: "https://cursor.com/dashboard/")!
-        case .openCode: URL(string: "https://opencode.ai/console/")!
-        case .antigravity: nil
-        }
-    }
-
-    /// Shown with the usage page link on an organization plan, where members cannot buy more themselves.
-    public func usagePageNote(planName: String?) -> String? {
-        let plan = planName?.lowercased() ?? ""
-        switch self {
-        case .claude where plan.hasSuffix("team") || plan.hasSuffix("enterprise"):
-            return "Your organization's owners manage extra usage"
-        case .codex where ["business", "enterprise", "edu"].contains { plan.hasSuffix($0) }:
-            return "Your workspace admins manage credits"
-        default:
-            return nil
-        }
-    }
-}
-
 /// One usage window, such as Claude's 5-hour limit or Codex's weekly limit.
 public struct UsageWindow: Sendable, Equatable, Identifiable {
     public var id: String
@@ -118,6 +9,11 @@ public struct UsageWindow: Sendable, Equatable, Identifiable {
     public var resetsAt: Date?
     /// The source says this window is exhausted and blocking.
     public var limitReached: Bool
+    /// Included usage can run out while the service keeps working on paid credits.
+    public enum Allowance: Sendable, Equatable { case quota, includedUsage }
+    public var allowance: Allowance = .quota
+    public var includedUsageExhausted: Bool { allowance == .includedUsage && remaining == 0 }
+
     /// Where the card shows this window. Every window counts for status either way.
     public var display: Display
     /// Lines shown under the bar, such as the models that used this allowance.
@@ -151,6 +47,16 @@ public struct UsageWindow: Sendable, Equatable, Identifiable {
         self.detail = detail
         self.note = note
         self.affectsProviderStatus = affectsProviderStatus
+    }
+
+    static let includedUsedUp = "Included usage used up"
+
+    static func includedUsage(id: String, label: String, usedPercent: Double, resetsAt: Date?,
+                              display: Display = .bar) -> UsageWindow {
+        var window = fromUsedPercent(id: id, label: label, usedPercent: usedPercent, resetsAt: resetsAt, display: display)
+        window.allowance = .includedUsage
+        if window.includedUsageExhausted { window.detail = [includedUsedUp] }
+        return window
     }
 
     /// Builds a window from a "percent used" value that may exceed 100.
