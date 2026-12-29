@@ -20,9 +20,9 @@ body:
         - Claude
         - Codex
         - Antigravity
-        - Cursor
-        - OpenCode Go
         - GitHub Copilot
+        - OpenCode Go
+        - Cursor
         - Grok Build
         - The app itself (menu bar, settings, notifications, updates)
     validations:

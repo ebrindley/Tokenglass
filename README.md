@@ -3,7 +3,7 @@
 <img src="docs/screenshot.png" width="320" align="right" alt="The Tokenglass panel under its menu bar item, with usage cards for Claude, Codex, Antigravity, Cursor and OpenCode">
 
 A macOS menu bar app that shows how much of your AI plan limits you have used, for Claude, Codex
-(ChatGPT plan), Antigravity, Cursor, OpenCode Go, GitHub Copilot and Grok Build. The menu bar shows
+(ChatGPT plan), Antigravity, GitHub Copilot, OpenCode Go, Cursor and Grok Build. The menu bar shows
 the logo of the plan furthest into its weekly limit and how much of it is used. The number turns amber at
 75% used (you can change this in Settings) and red at 90%. Each limit notifies you at 90% and
 again when it is reached. A plan's 5-hour or monthly limit takes the place of its weekly one
@@ -17,7 +17,7 @@ Tokenglass only reads. It uses your own tools and sign-ins to check your usage w
 directly. It installs nothing into those tools and never signs in for you.
 
 A provider appears once its command-line tool is installed. If you're signed out, its card shows how
-to sign in again.
+to sign in again. Drag providers in Settings to reorder the cards. New providers follow your saved order.
 
 GitHub Copilot needs an installed [Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli).
 Sign in with `copilot login`. The card shows the remaining quota as percent used for premium

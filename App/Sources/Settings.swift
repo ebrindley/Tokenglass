@@ -14,7 +14,7 @@ extension Prefs {
     static func registerDefaults() {
         UserDefaults.standard.register(defaults: [
             showPercent: true, refreshMinutes: 5, lowPercent: 25, notify: true,
-            hiddenProviders: [String](), providerOrder: ProviderID.allCases.map(\.rawValue), autoUpdate: true,
+            hiddenProviders: [String](), providerOrder: ProviderID.defaultCardOrder.map(\.rawValue), autoUpdate: true,
         ])
     }
 

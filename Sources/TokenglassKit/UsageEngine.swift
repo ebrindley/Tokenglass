@@ -62,7 +62,7 @@ public final class UsageEngine {
     @ObservationIgnored private let clock: @Sendable () -> Date
 
     public init(providers: [any UsageProvider], policy: StatusPolicy = .default, enabled: Set<ProviderID>? = nil,
-                order: [ProviderID] = ProviderID.allCases,
+                order: [ProviderID] = ProviderID.defaultCardOrder,
                 clock: @escaping @Sendable () -> Date = { Date() }) {
         var map: [ProviderID: any UsageProvider] = [:]
         for provider in providers { map[provider.id] = provider }
@@ -95,7 +95,8 @@ public final class UsageEngine {
     /// The visible providers in the user's order. Only the cards use it, so a reorder cannot
     /// change the menu bar or notifications.
     public var cards: [ProviderSnapshot] {
-        let rank = Dictionary(order.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
+        let ids = order + ProviderID.defaultCardOrder
+        let rank = Dictionary(ids.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
         return visible.sorted { rank[$0.provider, default: .max] < rank[$1.provider, default: .max] }
     }
 
