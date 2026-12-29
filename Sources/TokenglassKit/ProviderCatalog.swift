@@ -1,7 +1,7 @@
 import Foundation
 
 public enum ProviderID: String, Codable, CaseIterable, Sendable, Identifiable {
-    case claude, codex, antigravity, cursor, openCode, copilot
+    case claude, codex, antigravity, cursor, openCode, copilot, grok
 
     public var id: String { rawValue }
 
@@ -22,6 +22,7 @@ public enum ProviderID: String, Codable, CaseIterable, Sendable, Identifiable {
         case .cursor: CursorProvider.descriptor
         case .openCode: OpenCodeProvider.descriptor
         case .copilot: CopilotProvider.descriptor
+        case .grok: GrokProvider.descriptor
         }
     }
 

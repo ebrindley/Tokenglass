@@ -63,9 +63,15 @@ public struct CursorProvider: UsageProvider {
 
     /// `cursor-agent`, or `agent` when that is the same tool: other products also install an `agent`.
     func executable() -> URL? {
-        if let named = CommandLineTool.find("cursor-agent", home: home) { return named }
-        return CommandLineTool.findAll("agent", home: home)
-            .first { $0.resolvingSymlinksInPath().path.contains("cursor-agent") }
+        // The unified installer can link both command names to the same versioned agent-host.
+        let grok = CommandLineTool.find("grok", home: home)?.resolvingSymlinksInPath()
+        func isCursor(_ url: URL) -> Bool {
+            let target = url.resolvingSymlinksInPath()
+            guard target != grok, target.lastPathComponent != "grok" else { return false }
+            return url.lastPathComponent == "cursor-agent" || target.path.contains("cursor-agent")
+        }
+        return CommandLineTool.findAll("cursor-agent", home: home).first(where: isCursor)
+            ?? CommandLineTool.findAll("agent", home: home).first(where: isCursor)
     }
 
     public func fetch(interactive: Bool) async throws(ProviderError) -> UsageReading {

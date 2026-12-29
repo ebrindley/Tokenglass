@@ -50,6 +50,8 @@ public struct ProviderSnapshot: Sendable, Equatable {
     public var lastError: ProviderError?
     public var lastAttempt: Date?
 
+    var monthlyOnly: Bool { provider.monthlyOnly || observation?.monthlyOnly == true }
+
     public init(provider: ProviderID, available: Bool, desktopApp: Bool = false, observation: UsageReading? = nil,
                 lastError: ProviderError? = nil, lastAttempt: Date? = nil) {
         self.provider = provider
@@ -232,8 +234,8 @@ public struct OverallStatus: Sendable, Equatable {
             let outranks = best.map { current in
                 if hasUsage != current.hasUsage { return hasUsage }
                 if status.severity != current.status.severity { return status.severity > current.status.severity }
-                if status == .ok, snapshot.provider.monthlyOnly != current.snapshot.provider.monthlyOnly {
-                    return current.snapshot.provider.monthlyOnly
+                if status == .ok, snapshot.monthlyOnly != current.snapshot.monthlyOnly {
+                    return current.snapshot.monthlyOnly
                 }
                 return (remaining ?? 1) < (current.remaining ?? 1)
             } ?? true
