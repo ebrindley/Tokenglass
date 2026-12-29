@@ -80,6 +80,21 @@ private func insideHome(_ url: URL?, _ home: URL) -> Bool { url?.path.hasPrefix(
         #expect(!insideHome(CursorProvider(home: home, apps: .none).executable(), home))
     }
 
+    @Test(arguments: ["grok", "agent-host-2.0.25-macos-aarch64"])
+    func migratedLauncherDoesNotRunAsCursor(target: String) throws {
+        let home = try makeHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let bin = home.appendingPathComponent(".npm-global/bin")
+        let grok = try install(".grok/downloads/\(target)", in: home)
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        for name in ["grok", "cursor-agent", "agent"] {
+            try FileManager.default.createSymbolicLink(at: bin.appendingPathComponent(name), withDestinationURL: grok)
+        }
+        let legacy = CursorProvider(home: home, apps: .none).executable()
+        #expect(legacy?.resolvingSymlinksInPath().path != grok.resolvingSymlinksInPath().path)
+        #expect(GrokProvider(home: home).isAvailable())
+    }
+
     @Test func cursorAppAloneIsNotInstalled() throws {
         let home = try makeHome()
         let app = try install("Cursor.app/Contents/MacOS/Cursor", in: home).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()

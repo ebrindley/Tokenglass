@@ -76,6 +76,8 @@ public struct UsageReading: Sendable, Equatable {
     public var blocked: Bool
     /// A spending cap can remain in force even after a quota window resets.
     var spendCapped = false
+    /// Some providers report a different period depending on the signed-in plan.
+    var monthlyOnly = false
     var accountBlocked: Bool {
         spendCapped || (blocked && !windows.contains { $0.affectsProviderStatus && $0.limitReached })
     }

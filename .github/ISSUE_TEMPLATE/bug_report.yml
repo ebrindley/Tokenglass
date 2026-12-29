@@ -23,6 +23,7 @@ body:
         - Cursor
         - OpenCode Go
         - GitHub Copilot
+        - Grok Build
         - The app itself (menu bar, settings, notifications, updates)
     validations:
       required: true
