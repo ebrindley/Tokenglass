@@ -5,7 +5,7 @@
 Report bugs and request features through
 [GitHub Issues](https://github.com/ebrindley/Tokenglass/issues). A bug report needs:
 
-- the provider (Claude, Codex, Antigravity, Cursor) or the part of the app affected
+- the provider name shown on the card or the part of the app affected
 - what you expected, ideally what the provider's own page or CLI shows
 - what Tokenglass showed instead, with the exact message
 - the Tokenglass version, macOS version and chip, and the provider CLI version
@@ -19,7 +19,7 @@ provider changes them, a card can break until Tokenglass is updated.
 ## Pull requests are not accepted
 
 External pull requests are not accepted. Tokenglass has a single maintainer and
-reads sign-in tokens for four services, so every change needs careful review of
+reads sign-in tokens for Cursor and OpenCode, so every change needs careful review of
 where those tokens go. That does not scale to outside contributions. This is not
 a judgment of any contribution.
 

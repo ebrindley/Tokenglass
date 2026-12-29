@@ -11,7 +11,7 @@ Only the latest release is supported.
 
 ## What Tokenglass does with your sign-ins
 
-For Claude, Codex and Antigravity, Tokenglass runs each tool's own command and never reads its
+For Claude, Codex, Antigravity and GitHub Copilot, Tokenglass runs each tool's own command and never reads its
 sign-in. For Cursor and OpenCode, it reads the sign-in that tool already keeps on your Mac and uses
 it only to check your usage with that service. It never asks for a password or key, and it stores
 nothing of its own.
@@ -23,6 +23,11 @@ nothing of its own.
 | Antigravity | the user status Antigravity caches in its settings database, opened read-only; runs `agy usage --json` | the agy CLI talks to Google itself |
 | Cursor | the Cursor CLI's sign-in in the Keychain; runs nothing | Cursor only |
 | OpenCode | OpenCode's sign-in in its database, opened read-only; runs nothing | OpenCode only |
+| GitHub Copilot | runs the installed `copilot` CLI in headless mode over standard input and output | Copilot CLI uses its own sign-in or a GitHub CLI sign-in |
+
+Tokenglass asks Copilot CLI for sign-in status and [account quota](https://docs.github.com/en/copilot/how-tos/copilot-sdk/features/usage-and-billing).
+It starts no chat, passes no API keys and disables automatic CLI updates. It never invokes
+`gh copilot`, which can install the tool.
 
 Sign-ins are held in memory only. Tokenglass never reads Claude's sign-in and never
 refreshes it: Claude Code owns both, and its refresh tokens are single-use, so a refresh

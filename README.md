@@ -3,12 +3,12 @@
 <img src="docs/screenshot.png" width="320" align="right" alt="The Tokenglass panel under its menu bar item, with usage cards for Claude, Codex, Antigravity, Cursor and OpenCode">
 
 A macOS menu bar app that shows how much of your AI plan limits you have used, for Claude, Codex
-(ChatGPT plan), Antigravity, Cursor and OpenCode Go. The menu bar shows the logo of the plan furthest
-into its weekly limit and how much of it is used. The number turns amber at 75% used (you can change
-this in Settings) and red at 90%, and each limit notifies you at 90% and again when it is reached. A
-plan's 5-hour or monthly limit takes the place of its weekly one once it turns amber and is further
-along. Cursor's limits are monthly, so Cursor leads only once it turns amber, or when no other plan
-has a current reading.
+(ChatGPT plan), Antigravity, Cursor, OpenCode Go and GitHub Copilot. The menu bar shows the logo
+of the plan furthest into its weekly limit and how much of it is used. The number turns amber at
+75% used (you can change this in Settings) and red at 90%. Each limit notifies you at 90% and
+again when it is reached. A plan's 5-hour or monthly limit takes the place of its weekly one
+once it turns amber and is further along. Cursor and Copilot have monthly limits, so they lead
+only once they turn amber or when no other plan has a current reading.
 
 Click the top of a card to open that provider's usage page or dashboard. Antigravity's card opens its
 desktop app, if that is installed.
@@ -18,6 +18,11 @@ directly. It installs nothing into those tools and never signs in for you.
 
 A provider appears once its command-line tool is installed. If you're signed out, its card shows how
 to sign in again.
+
+GitHub Copilot needs an installed [Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli).
+Sign in with `copilot login`. The card shows the remaining quota as percent used for premium
+interactions, chat and completions when reported. Unlimited features appear under More.
+Request counts are not converted into AI credits.
 
 Requires macOS 15 or later, on Apple silicon or Intel.
 
@@ -52,7 +57,7 @@ xcodegen generate
 xcodebuild -project Tokenglass.xcodeproj -scheme Tokenglass -configuration Debug -derivedDataPath build/DerivedData build
 open build/DerivedData/Build/Products/Debug/Tokenglass.app
 swift test            # TokenglassKit unit tests
-swift run tgprobe codex   # print one provider's reading (claude, codex, antigravity, cursor, opencode)
+swift run tgprobe codex   # print one provider's reading (claude, codex, antigravity, cursor, opencode, copilot)
 ```
 
 ### Release
@@ -68,10 +73,11 @@ and [SECURITY.md](SECURITY.md). MIT licensed.
 ### Trademarks
 
 Tokenglass is an independent project, not affiliated with or endorsed by Anthropic, OpenAI,
-Google, Anysphere (Cursor) or Anomaly (OpenCode). Claude, Codex, ChatGPT, Gemini, Antigravity, Cursor
-and OpenCode are
-trademarks of their owners. Their names and logos, including those on the app icon, appear
+Google, Anysphere (Cursor), Anomaly (OpenCode) or GitHub. Claude, Codex, ChatGPT, Gemini,
+Antigravity, Cursor, OpenCode and GitHub Copilot are trademarks of their owners.
+Their names and logos, including those on the app icon, appear
 only to identify the providers Tokenglass reads.
 The MIT license covers Tokenglass's own code and artwork, not those logos.
 The full-colour Gemini mark is adapted from [LobeHub Icons](https://github.com/lobehub/lobe-icons)
-(MIT, Copyright (c) 2023 LobeHub); its notice is in the SVG file.
+(MIT, Copyright (c) 2023 LobeHub). Its notice is in the SVG file.
+The GitHub Copilot mark is from [Simple Icons](https://github.com/simple-icons/simple-icons/blob/develop/icons/githubcopilot.svg) (CC0).

@@ -19,6 +19,14 @@ private func install(_ relative: String, in root: URL, executable: Bool = true) 
     return url
 }
 
+/// The temporary home must win even on a Mac with the real tool installed system-wide.
+func usageToolHome(_ tool: String, script: String) throws -> URL {
+    let home = try makeHome()
+    let url = try install(".npm-global/bin/\(tool)", in: home)
+    try Data(("#!/bin/sh\nset -eu\n" + script + "\n").utf8).write(to: url)
+    return home
+}
+
 private func apps(_ table: [String: URL]) -> DesktopApps { DesktopApps { table[$0] } }
 
 private func insideHome(_ url: URL?, _ home: URL) -> Bool { url?.path.hasPrefix(home.path) == true }

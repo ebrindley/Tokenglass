@@ -57,6 +57,18 @@ enum CommandLineTool {
         return environment
     }
 
+    /// Inherited keys or endpoint overrides could select a different account from the CLI's saved sign-in.
+    static func loginEnvironment(home: URL, base: [String: String] = ProcessInfo.processInfo.environment) -> [String: String] {
+        var environment: [String: String] = [:]
+        for key in ["HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "TMPDIR", "SHELL"] {
+            if let value = base[key], !value.isEmpty { environment[key] = value }
+        }
+        if environment["HOME"] == nil { environment["HOME"] = home.path }
+        environment["PATH"] = (searchDirectories(home: home).map(\.path) + ["/usr/bin", "/bin", "/usr/sbin", "/sbin"])
+            .joined(separator: ":")
+        return environment
+    }
+
     static func find(_ name: String, home: URL) -> URL? {
         findAll(name, home: home).first
     }
