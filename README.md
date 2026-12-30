@@ -24,9 +24,11 @@ Sign in with `copilot login`. The card shows the remaining quota as percent used
 interactions, chat and completions when reported. Unlimited features appear under More.
 Request counts are not converted into AI credits.
 
-Grok Build needs the [unified Grok CLI 2.x](https://docs.grok.com/build/whats-new) with
-`grok usage --json` support. Sign in with `grok login`. The card shows the plan allowance and
-its next reset when reported. Using all the included allowance may still leave paid usage available.
+Grok Build works with the legacy Grok CLI 1.x from 1.0.45 and the [unified CLI 2.x](https://docs.grok.com/build/whats-new).
+Sign in with `grok login`. The card shows the plan allowance and its next reset when reported.
+Some 1.x versions omit the percentage for a new period. The card then shows the reset with a
+note about the missing percentage. If the CLI cannot report the allowance, check `/usage` inside Grok.
+Using all the included allowance may still leave paid usage available.
 If you also have the legacy Cursor CLI, the two cards read their respective tools independently.
 You can hide either card in Settings.
 

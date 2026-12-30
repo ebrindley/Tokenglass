@@ -51,7 +51,7 @@ public struct UsageWindow: Sendable, Equatable, Identifiable {
 
     static let includedUsedUp = "Included usage used up"
 
-    static func includedUsage(id: String, label: String, usedPercent: Double, resetsAt: Date?,
+    static func includedUsage(id: String, label: String, usedPercent: Double?, resetsAt: Date?,
                               display: Display = .bar) -> UsageWindow {
         var window = fromUsedPercent(id: id, label: label, usedPercent: usedPercent, resetsAt: resetsAt, display: display)
         window.allowance = .includedUsage
