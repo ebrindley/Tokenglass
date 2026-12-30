@@ -110,11 +110,29 @@ enum GrokDecoder {
         }
         let period = config["currentPeriod"] as? [String: Any]
         let raw = config["creditUsagePercent"]
-        // A new weekly period can arrive without a percentage. Paid balances and caps
-        // say nothing about the share of the included allowance already used.
         let percent = raw == nil || raw is NSNull ? nil : try percentage(raw)
+        let start = try emptyPeriodStart(config, period: period)
         return try reading(plan: billing["subscription_tier"] as? String, period: period?["type"] as? String,
-                           percent: percent, reset: period?["end"] ?? config["billingPeriodEnd"], now: now)
+                           percent: percent, reset: period?["end"] ?? config["billingPeriodEnd"], now: now,
+                           emptySince: start)
+    }
+
+    // Legacy Grok can omit zero-valued fields. Mirror its zero only for the current
+    // credits format, without legacy amounts or evidence of paid use.
+    private static func emptyPeriodStart(_ config: [String: Any], period: [String: Any]?) throws(ProviderError) -> Date? {
+        guard config["creditUsagePercent"] == nil, config["monthlyLimit"] == nil, config["used"] == nil,
+              let period, let type = period["type"] as? String,
+              type == "USAGE_PERIOD_TYPE_WEEKLY" || type == "USAGE_PERIOD_TYPE_MONTHLY",
+              let rawStart = period["start"], !(rawStart is NSNull), period["end"] != nil else { return nil }
+        if let paid = config["onDemandUsed"] {
+            guard let amount = paid as? [String: Any] else { return nil }
+            if !amount.isEmpty {
+                guard let value = amount["val"] as? NSNumber, CFGetTypeID(value) != CFBooleanGetTypeID(),
+                      value.doubleValue == 0 else { return nil }
+            }
+        }
+        guard let start = date(rawStart) else { throw .unsupported("Unexpected Grok Build period start") }
+        return start
     }
 
     static func observation(_ data: Data, succeeded: Bool, now: Date) throws(ProviderError) -> UsageReading {
@@ -146,8 +164,15 @@ enum GrokDecoder {
         return percent.doubleValue
     }
 
+    private static func date(_ raw: Any) -> Date? {
+        guard let value = raw as? String else { return nil }
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions.insert(.withFractionalSeconds)
+        return iso.date(from: value) ?? ISO8601DateFormatter().date(from: value)
+    }
+
     private static func reading(plan: String?, period: String?, percent: Double?, reset raw: Any?,
-                                now: Date) throws(ProviderError) -> UsageReading {
+                                now: Date, emptySince: Date? = nil) throws(ProviderError) -> UsageReading {
         let (label, monthlyOnly) = switch period?.lowercased() {
         case "weekly", "usage_period_type_weekly": ("Weekly limit", false)
         case "monthly", "usage_period_type_monthly": ("Monthly limit", true)
@@ -155,17 +180,22 @@ enum GrokDecoder {
         }
         var reset: Date?
         if let raw, !(raw is NSNull) {
-            let iso = ISO8601DateFormatter()
-            iso.formatOptions.insert(.withFractionalSeconds)
-            guard let value = raw as? String, let date = iso.date(from: value) ?? ISO8601DateFormatter().date(from: value)
-            else { throw .unsupported("Unexpected Grok Build reset date") }
+            guard let date = date(raw) else { throw .unsupported("Unexpected Grok Build reset date") }
             reset = date
         }
         guard percent != nil || reset != nil else {
             throw .failed("Grok Build did not return complete usage")
         }
         var allowance = UsageWindow.includedUsage(id: "plan", label: label, usedPercent: percent, resetsAt: reset)
-        if percent == nil { allowance.detail = ["Grok did not report a usage percentage"] }
+        if percent == nil {
+            if let start = emptySince, let reset, start <= now, now < reset {
+                allowance.remaining = 1
+                allowance.missingUsage = .inferredZero(since: start)
+            } else {
+                allowance.missingUsage = .unknown
+                allowance.detail = ["Grok did not report a usage percentage"]
+            }
+        }
         var reading = UsageReading(provider: .grok, planName: plan, observedAt: now, windows: [allowance])
         reading.monthlyOnly = monthlyOnly
         return reading

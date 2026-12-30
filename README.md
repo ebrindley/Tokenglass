@@ -26,8 +26,10 @@ Request counts are not converted into AI credits.
 
 Grok Build works with the legacy Grok CLI 1.x from 1.0.45 and the [unified CLI 2.x](https://docs.grok.com/build/whats-new).
 Sign in with `grok login`. The card shows the plan allowance and its next reset when reported.
-Some 1.x versions omit the percentage for a new period. The card then shows the reset with a
-note about the missing percentage. If the CLI cannot report the allowance, check `/usage` inside Grok.
+Some 1.x versions omit the percentage when a period starts. Like Grok, Tokenglass shows 0% used
+for a current weekly or monthly allowance with no usage amounts. While running, Tokenglass keeps
+a higher reading for the same period. An inferred zero never clears a saved warning. When the
+period is unclear, Tokenglass leaves the percentage blank.
 Using all the included allowance may still leave paid usage available.
 If you also have the legacy Cursor CLI, the two cards read their respective tools independently.
 You can hide either card in Settings.
