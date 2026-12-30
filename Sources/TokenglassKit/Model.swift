@@ -4,8 +4,11 @@ import Foundation
 public struct UsageWindow: Sendable, Equatable, Identifiable {
     public var id: String
     public var label: String
-    /// Fraction left, 0...1. Nil when the source gives no number.
+    /// Fraction left, 0...1. Nil when usage is unknown.
     public var remaining: Double?
+    /// An omitted amount can be unknown or displayed as zero for a specific period.
+    enum MissingUsage: Sendable, Equatable { case unknown, inferredZero(since: Date) }
+    var missingUsage: MissingUsage?
     public var resetsAt: Date?
     /// The source says this window is exhausted and blocking.
     public var limitReached: Bool
@@ -100,6 +103,24 @@ public struct UsageReading: Sendable, Equatable {
     /// The window with the least left; this drives the card's main bar.
     public var mostConstrained: UsageWindow? {
         windows.filter { $0.remaining != nil && $0.affectsProviderStatus }.min { ($0.remaining ?? 1) < ($1.remaining ?? 1) }
+    }
+
+    /// Keep measured usage for the same period when a later reply omits the amount.
+    /// The earlier reset bounds how long that reading is still useful.
+    func resetForRetainedUsage(from previous: UsageReading) -> Date? {
+        if let planName, let priorPlan = previous.planName, planName != priorPlan { return nil }
+        for window in windows {
+            guard let missing = window.missingUsage, let end = window.resetsAt, end > observedAt,
+                  let old = previous.windows.first(where: { $0.id == window.id }), (old.remaining ?? 1) < 1
+            else { continue }
+            if let reset = old.resetsAt {
+                // Allow small timing corrections without treating overlapping weeks as identical.
+                if reset > observedAt, abs(reset.timeIntervalSince(end)) <= 300 { return min(reset, end) }
+            } else if case .inferredZero(let start) = missing, (start..<end).contains(previous.observedAt) {
+                return end
+            }
+        }
+        return nil
     }
 }
 

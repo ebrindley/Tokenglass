@@ -44,7 +44,119 @@ import Testing
 
         """#
 
-    @Test func legacyCLIReportsWeeklyResetWithoutInventingUsage() async throws {
+    private let emptyWeek = Data(#"""
+        {"result":{"subscription_tier":"X Premium+","config":{
+            "currentPeriod":{"type":"USAGE_PERIOD_TYPE_WEEKLY","start":"2027-01-14T00:00:00.454042Z","end":"2027-01-21T00:00:00.454042Z"},
+            "billingPeriodEnd":"2027-01-21T00:00:00.454042Z","prepaidBalance":{},"onDemandUsed":{},"onDemandCap":{}
+        }}}
+        """#.utf8)
+
+    @Test func currentEmptyPeriodMatchesGroksZero() throws {
+        let reading = try GrokDecoder.legacyObservation(emptyWeek, now: now)
+        let week = try #require(reading.windows.first)
+        #expect(week.label == "Weekly limit")
+        #expect(week.remaining == 1)
+        #expect(week.detail.isEmpty)
+        #expect(StatusEvaluator.headlineWindow(reading, now: now, policy: .default) == week)
+        let reset = try #require(week.resetsAt)
+        #expect(abs(reset.timeIntervalSince1970 - 1_800_489_600.454) < 0.001)
+    }
+
+    @Test func onlyTheActivePeriodCanInferZero() throws {
+        let week = try #require(GrokDecoder.legacyObservation(emptyWeek, now: now).windows.first)
+        guard case .inferredZero(let start) = week.missingUsage else {
+            Issue.record("Expected a zero inferred from the current week")
+            return
+        }
+        let end = try #require(week.resetsAt)
+        for (date, expected) in [(start.addingTimeInterval(-1), nil), (start, 1.0), (end, nil)] as [(Date, Double?)] {
+            let reading = try GrokDecoder.legacyObservation(emptyWeek, now: date)
+            #expect(reading.windows.first?.remaining == expected)
+        }
+    }
+
+    @Test(arguments: [
+        #""creditUsagePercent":null"#, #""monthlyLimit":{"val":100}"#, #""used":{"val":1}"#,
+        #""onDemandUsed":{"val":25}"#, #""onDemandUsed":{"val":false}"#,
+    ])
+    func ambiguousLegacyAmountStaysUnknown(_ field: String) throws {
+        let data = Data(#"""
+            {"result":{"config":{\#(field),"currentPeriod":{"type":"USAGE_PERIOD_TYPE_WEEKLY",
+            "start":"2027-01-14T00:00:00Z","end":"2027-01-21T00:00:00Z"}}}}
+            """#.utf8)
+        let week = try #require(GrokDecoder.legacyObservation(data, now: now).windows.first)
+        #expect(week.remaining == nil)
+        #expect(week.missingUsage == .unknown)
+        #expect(!week.detail.isEmpty)
+    }
+
+    @Test(arguments: ["USAGE_PERIOD_TYPE_MONTHLY", "USAGE_PERIOD_TYPE_UNSPECIFIED"])
+    func emptyPeriodRequiresAKnownLimit(_ type: String) throws {
+        let data = Data(#"""
+            {"result":{"config":{"currentPeriod":{"type":"\#(type)",
+            "start":"2027-01-01T00:00:00Z","end":"2027-02-01T00:00:00Z"},"onDemandUsed":{"val":0}}}}
+            """#.utf8)
+        let reading = try GrokDecoder.legacyObservation(data, now: now)
+        #expect(reading.windows.first?.remaining == (reading.monthlyOnly ? 1 : nil))
+        #expect(reading.monthlyOnly == (type == "USAGE_PERIOD_TYPE_MONTHLY"))
+    }
+
+    @MainActor @Test(arguments: [0.0, 120.0])
+    func missingUsageCannotUndoAConfirmedReadingOrAlert(resetShift: TimeInterval) throws {
+        let home = try usageToolHome("grok", script: "exit 1")
+        defer { try? FileManager.default.removeItem(at: home) }
+        let time = TestClock(now)
+        let engine = UsageEngine(providers: [GrokProvider(home: home)], clock: { time.now })
+        let inferred = try GrokDecoder.legacyObservation(emptyWeek, now: now)
+        let reset = try #require(inferred.windows.first?.resetsAt)
+        let high = UsageReading(provider: .grok, planName: "X Premium+", observedAt: now.addingTimeInterval(-300),
+                                windows: [.includedUsage(id: "plan", label: "Weekly limit", usedPercent: 95,
+                                                         resetsAt: reset.addingTimeInterval(resetShift))])
+        engine.apply(.success(high), to: .grok)
+        let snapshot = try #require(engine.cards.first)
+        var alerts = UsageAlerts()
+        alerts.markPosted(try #require(alerts.due(snapshot, now: now, policy: .default)))
+        if resetShift == 0 {
+            let incomplete = try GrokDecoder.legacyObservation(Data(#"""
+                {"result":{"config":{"currentPeriod":{"type":"USAGE_PERIOD_TYPE_WEEKLY","end":"2027-01-21T00:00:00Z"}}}}
+                """#.utf8), now: now)
+            engine.apply(.success(incomplete), to: .grok)
+            #expect(engine.cards.first?.observation == high)
+        }
+        engine.apply(.success(inferred), to: .grok)
+        #expect(engine.cards.first?.observation == high)
+        #expect(engine.cards.first?.lastError != nil)
+
+        // After a restart only the saved alert survives, not the previous reading.
+        alerts.update(ProviderSnapshot(provider: .grok, available: true, observation: inferred), now: now, policy: .default)
+        #expect(alerts.due(snapshot, now: now, policy: .default) == nil)
+
+        // A different account on the same plan can have an overlapping week.
+        let differentWeek = try GrokDecoder.legacyObservation(Data(#"""
+            {"result":{"subscription_tier":"X Premium+","config":{"currentPeriod":{"type":"USAGE_PERIOD_TYPE_WEEKLY",
+            "start":"2027-01-12T00:00:00Z","end":"2027-01-19T00:00:00Z"}}}}
+            """#.utf8), now: now)
+        engine.apply(.success(differentWeek), to: .grok)
+        #expect(engine.cards.first?.observation == differentWeek)
+
+        engine.apply(.success(high), to: .grok)
+        time.now = reset.addingTimeInterval(resetShift + 60)
+        let next = try GrokDecoder.legacyObservation(Data(#"""
+            {"result":{"config":{"currentPeriod":{"type":"USAGE_PERIOD_TYPE_WEEKLY",
+            "start":"2027-01-21T00:00:00.454042Z","end":"2027-01-28T00:00:00.454042Z"}}}}
+            """#.utf8), now: time.now)
+        engine.apply(.success(next), to: .grok)
+        #expect(engine.cards.first?.observation == next)
+        #expect(engine.cards.first?.lastError == nil)
+        var newHigh = high
+        newHigh.observedAt = time.now
+        newHigh.windows[0].resetsAt = next.windows.first?.resetsAt
+        let newSnapshot = ProviderSnapshot(provider: .grok, available: true, observation: newHigh)
+        alerts.update(newSnapshot, now: time.now, policy: .default)
+        #expect(alerts.due(newSnapshot, now: time.now, policy: .default) != nil)
+    }
+
+    @Test func legacyCLIRequiresAStartToInferZero() async throws {
         let home = try usageToolHome("grok", script: legacy + #"""
             echo '{"jsonrpc":"2.0","id":2,"result":{"subscription_tier":"X Premium+","config":{"currentPeriod":{"type":"USAGE_PERIOD_TYPE_WEEKLY","end":"2027-02-01T00:00:00.454042Z"},"prepaidBalance":{},"onDemandUsed":{},"onDemandCap":{}}}}'
             """#)
@@ -74,6 +186,7 @@ import Testing
         #expect(reading.monthlyOnly)
         #expect(month.label == "Monthly limit")
         #expect(month.remaining == 1 - percent / 100)
+        #expect(month.missingUsage == nil)
         #expect(month.includedUsageExhausted == (percent == 100))
         #expect(!month.limitReached && !reading.blocked)
     }
@@ -107,6 +220,7 @@ import Testing
     @Test(arguments: [
         #"{"result":{"config":{"creditUsagePercent":true}}}"#,
         #"{"result":{"config":{"creditUsagePercent":101}}}"#,
+        #"{"result":{"config":{"currentPeriod":{"type":"USAGE_PERIOD_TYPE_WEEKLY","start":"bad","end":"2027-01-21T00:00:00Z"}}}}"#,
         #"{"result":{"config":{"currentPeriod":{"end":"bad"}}}}"#,
         #"{"result":{"config":{"prepaidBalance":{"val":2500}}}}"#,
     ])
@@ -190,6 +304,7 @@ import Testing
 
     @Test(arguments: [
         #"{"status":"modelEndpoint"}"#, #"{"status":"ok","usedPercent":50}"#,
+        #"{"status":"ok","period":"weekly","partialFailure":null,"resetsAt":"2027-01-21T00:00:00Z"}"#,
         #"{"status":"ok","usedPercent":10,"partialFailure":{"code":1}}"#,
         #"{"status":"ok","usedPercent":true,"partialFailure":null}"#,
         #"{"status":"ok","usedPercent":101,"partialFailure":null}"#,

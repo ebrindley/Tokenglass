@@ -248,6 +248,11 @@ public final class UsageEngine {
         let now = clock()
         switch result {
         case .success(let observation):
+            if let previous = snapshots[id]?.observation, let reset = observation.resetForRetainedUsage(from: previous) {
+                snapshots[id]?.lastError = .failed("Waiting for an updated usage reading")
+                nextDue[id] = min(now.addingTimeInterval(policy.refreshInterval), reset)
+                return
+            }
             log.notice("\(id.rawValue, privacy: .public) ok: \(observation.windows.count) windows")
             snapshots[id]?.observation = observation
             snapshots[id]?.lastError = nil

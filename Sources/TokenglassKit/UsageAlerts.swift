@@ -103,6 +103,8 @@ public struct UsageAlerts: Codable, Sendable, Equatable {
         let account = Limit(id: "account", level: reading.accountBlocked ? .reached : nil,
                             text: "The plan is blocked. Check your usage for details.")
         return [account] + StatusEvaluator.statusWindows(reading, now: now).compactMap { window in
+            // Saved warnings can outlive the reading that caused them across a restart.
+            guard window.missingUsage == nil else { return nil }
             guard window.limitReached || window.remaining != nil else { return nil }
             let remaining = window.remaining ?? 0
             let usedUp = window.includedUsageExhausted
