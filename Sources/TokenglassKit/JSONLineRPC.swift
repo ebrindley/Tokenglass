@@ -23,6 +23,7 @@ enum JSONLineRPC {
     static func withProcess<T: Sendable>(
         executable: URL, arguments: [String], environment: [String: String],
         currentDirectory: URL? = nil, timeout: Duration,
+        shutdownGrace: (after: Duration, delay: TimeInterval)? = nil,
         exchange: (FileHandle, FileHandle, ContinuousClock.Instant) async throws -> T
     ) async throws -> T {
         let process = Process()
@@ -36,7 +37,19 @@ enum JSONLineRPC {
         process.standardError = FileHandle.nullDevice
 
         do { try process.run() } catch { throw RPCError.launchFailed }
-        defer { stop(process, stdin) }
+        let started = ContinuousClock.now
+        defer {
+            // Some servers can finish background work after a slow reply. Hold stdin open
+            // without extending the caller's deadline. EOF would also shut down the server.
+            if let grace = shutdownGrace, process.isRunning,
+               Task.isCancelled || started.duration(to: .now) >= min(grace.after, timeout) {
+                nonisolated(unsafe) let child = process
+                nonisolated(unsafe) let pipe = stdin
+                DispatchQueue.global().asyncAfter(deadline: .now() + grace.delay) { stop(child, pipe) }
+            } else {
+                stop(process, stdin)
+            }
+        }
 
         // A child that exits before reading would otherwise raise SIGPIPE and end Tokenglass.
         // Set on this pipe only: ignoring SIGPIPE process-wide would pass on to the child.
@@ -48,11 +61,11 @@ enum JSONLineRPC {
             guard flags >= 0, fcntl(fd, F_SETFL, flags | O_NONBLOCK) == 0 else { throw RPCError.launchFailed }
         }
 
-        return try await exchange(input, reader, ContinuousClock.now.advanced(by: timeout))
+        return try await exchange(input, reader, started.advanced(by: timeout))
     }
 
-    private static func readLines(input: FileHandle, reader: FileHandle, deadline: ContinuousClock.Instant,
-                                  requests: [String], awaiting ids: Set<Int>) async throws -> [Int: Data] {
+    static func readLines(input: FileHandle, reader: FileHandle, deadline: ContinuousClock.Instant,
+                          requests: [String], awaiting ids: Set<Int>) async throws -> [Int: Data] {
         let payload = Data((requests.joined(separator: "\n") + "\n").utf8)
         var sent = 0
         var buffer = [UInt8](repeating: 0, count: 16_384)
@@ -78,7 +91,8 @@ enum JSONLineRPC {
             while let end = pending.firstIndex(of: 0x0A) {
                 let data = Data(pending[..<end])
                 pending.removeSubrange(...end)
-                guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                // A server can issue its own request with the same ID as a pending reply.
+                guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any], object["method"] == nil,
                       let id = object["id"] as? Int, ids.contains(id) else { continue }
                 found[id] = data
                 if found.count == ids.count { return found }

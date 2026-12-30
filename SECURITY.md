@@ -24,14 +24,19 @@ for a password or key, and it stores nothing of its own.
 | Cursor | the Cursor CLI's sign-in in the Keychain; runs nothing | Cursor only |
 | OpenCode | OpenCode's sign-in in its database, opened read-only; runs nothing | OpenCode only |
 | GitHub Copilot | runs the installed `copilot` CLI in headless mode over standard input and output | Copilot CLI uses its own sign-in or a GitHub CLI sign-in |
-| Grok Build | runs `grok --version` and, on the unified 2.x CLI, `grok usage --json` | Grok CLI uses its own background service and sign-in |
+| Grok Build | checks `grok --version`, then asks `grok agent --no-leader stdio` for billing on 1.x or runs `grok usage --json` on 2.x | Grok CLI uses its own sign-in and, on 2.x, its background service |
 
 Tokenglass asks Copilot CLI for sign-in status and [account quota](https://docs.github.com/en/copilot/how-tos/copilot-sdk/features/usage-and-billing).
 It starts no chat, passes no API keys and disables automatic CLI updates. It never invokes
 `gh copilot`, which can install the tool.
 
-The Grok Build check uses the plan report without a prompt or session ID. Tokenglass does not
-read Grok session history or browser cookies, change CLI channels or sign the user in.
+On Grok 1.x, Tokenglass requires at least 1.0.45 because earlier builds can prune old sessions
+at startup. It starts the CLI in an empty temporary directory with automatic updates and
+automatic worktree collection disabled. It sends only the Agent Client Protocol initialization
+and billing requests. Grok can still perform its own startup maintenance and renew its sign-in.
+After a slow response or timeout, Tokenglass leaves the CLI up to 20 extra seconds to finish
+that work. Neither version needs a chat, a prompt or a session ID. Tokenglass never reads
+Grok session history or browser cookies, changes CLI channels or signs the user in.
 
 Sign-ins are held in memory only. Tokenglass never reads Claude's sign-in and never
 refreshes it: Claude Code owns both, and its refresh tokens are single-use, so a refresh
