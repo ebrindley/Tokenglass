@@ -40,6 +40,7 @@ public struct OpenCodeProvider: UsageProvider {
 
     static let origin = URL(string: "https://opencode.ai")!
     static let changedStorage = "OpenCode's sign-in storage changed; update Tokenglass"
+    static let oldOpenCode = "Update OpenCode to show Go usage"
     static let changedResponse = "OpenCode's usage response changed; update Tokenglass"
     static let noGo = "No OpenCode Go plan on this account"
 
@@ -144,16 +145,17 @@ struct OpenCodeCredential: Sendable, Equatable {
 
     static func read(database: URL, now: Date) throws(ProviderError) -> OpenCodeCredential {
         guard FileManager.default.fileExists(atPath: database.path) else {
-            // OpenCode 1.x kept sign-ins in auth.json, without the workspace a usage request needs.
-            let legacy = database.deletingLastPathComponent().appendingPathComponent("auth.json")
-            if FileManager.default.fileExists(atPath: legacy.path) {
-                throw .unsupported("Update OpenCode to show Go usage")
-            }
+            if hasLegacySignIn(beside: database) { throw .unsupported(OpenCodeProvider.oldOpenCode) }
             throw .signedOut(for: .openCode)
         }
         let row = try activeRow(database: database)
         guard let row else { throw .signedOut(for: .openCode) }
         return try parse(value: row, now: now)
+    }
+
+    /// OpenCode 1.x kept sign-ins in auth.json, without the workspace a usage request needs.
+    private static func hasLegacySignIn(beside database: URL) -> Bool {
+        FileManager.default.fileExists(atPath: database.deletingLastPathComponent().appendingPathComponent("auth.json").path)
     }
 
     /// The `opencode` credential OpenCode uses: the active one, else the newest.
@@ -172,7 +174,9 @@ struct OpenCodeCredential: Sendable, Equatable {
             ORDER BY active DESC, time_created DESC, id DESC LIMIT 1
             """
         guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else {
-            throw .unsupported(OpenCodeProvider.changedStorage)
+            // Some 1.x versions have a database too, but without the table that holds sign-ins in 2.x.
+            let hasTable = sqlite3_table_column_metadata(db, nil, "credential", nil, nil, nil, nil, nil, nil) == SQLITE_OK
+            throw .unsupported(!hasTable && hasLegacySignIn(beside: database) ? OpenCodeProvider.oldOpenCode : OpenCodeProvider.changedStorage)
         }
         defer { sqlite3_finalize(statement) }
         switch sqlite3_step(statement) {

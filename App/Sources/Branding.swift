@@ -32,11 +32,12 @@ enum StatusPalette {
         }
     }
 
-    /// The bar's earlier, lighter part (such as Fable's share) in a warning state.
+    /// The bar's earlier, lighter part (such as Fable's share) in a warning state or an old reading.
     static func lighterBar(_ status: ProviderStatus) -> NSColor? {
         switch status {
         case .low: bar(status)?.withAlphaComponent(0.6)
         case .critical, .out: .adaptive(0xF68D8B, dark: 0xF68D8B, contrastLight: 0xE06A67, contrastDark: 0xFFA8A6)
+        case .stale, .noData: .systemGray.withAlphaComponent(0.6)
         default: nil
         }
     }

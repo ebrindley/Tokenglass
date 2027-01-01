@@ -51,11 +51,14 @@ public enum CodexDecoder {
         return "ChatGPT \(name)"
     }
 
+    /// 30 and 31 days.
+    private static let monthlyMinutes = [43_200, 44_640]
+
     static func windowLabel(minutes: Int?) -> String {
         switch minutes {
         case 300: "5h limit"
         case 10_080: "Weekly limit"
-        case 43_200, 44_640: "Monthly"
+        case let m? where monthlyMinutes.contains(m): "Monthly"
         case let m? where m % 1_440 == 0: "\(m / 1_440)-day"
         case let m? where m % 60 == 0: "\(m / 60)-hour"
         case let m?: "\(m)-minute"
@@ -119,6 +122,7 @@ public enum CodexDecoder {
         var lines: [String] = []
         var anyReached = false
         var spendCapped = false
+        var planPeriods: [Int?] = []
         for (key, limit) in buckets {
             let reached = limit.rateLimitReachedType != nil
             // A named allowance can be exhausted while the ordinary Codex bucket is usable.
@@ -131,6 +135,7 @@ public enum CodexDecoder {
             for (slot, window) in [("primary", limit.primary), ("secondary", limit.secondary)] {
                 guard let window else { continue }
                 let used = window.usedPercent
+                if !scoped { planPeriods.append(window.windowDurationMins) }
                 windows.append(.fromUsedPercent(
                     id: "\(key).\(slot)",
                     label: prefix + windowLabel(minutes: window.windowDurationMins),
@@ -159,6 +164,7 @@ public enum CodexDecoder {
         var reading = UsageReading(provider: .codex, planName: planName(planType: planType), observedAt: now,
                                    windows: windows, blocked: blocked, lines: lines)
         reading.spendCapped = spendCapped
+        reading.monthlyOnly = !planPeriods.isEmpty && planPeriods.allSatisfy { $0.map(monthlyMinutes.contains) ?? false }
         return reading
     }
 }

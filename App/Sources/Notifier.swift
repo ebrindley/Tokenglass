@@ -88,11 +88,11 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         return true
     }
 
-    /// Clicking a notification opens that provider's usage page, where the vendor offers more usage.
+    /// Clicking a notification opens the page that the provider's card header opens, if it has one.
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
               let raw = response.notification.request.content.userInfo["provider"] as? String,
-              let url = ProviderID(rawValue: raw)?.usagePageURL else { return }
+              let url = ProviderID(rawValue: raw)?.homePageURL else { return }
         await MainActor.run { _ = NSWorkspace.shared.open(url) }
     }
 

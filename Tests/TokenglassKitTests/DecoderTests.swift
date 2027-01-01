@@ -54,6 +54,18 @@ func fixture(_ name: String, extension ext: String = "json") throws -> Data {
         #expect(obs.windows.last?.display == .companion(of: "codex.other.secondary"))
     }
 
+    @Test(arguments: [
+        (#""primary":{"windowDurationMins":43200,"usedPercent":60}"#, true),
+        (#""primary":{"windowDurationMins":44640,"usedPercent":60},"secondary":{"windowDurationMins":10080,"usedPercent":5}"#, false),
+        (#""primary":{"usedPercent":60}"#, false),
+        (#""planType":"free""#, false),
+    ])
+    func onlyAMonthlyLimitMakesThePlanMonthly(limits: String, monthly: Bool) throws {
+        let data = Data("{\"rateLimits\":{\(limits)}}".utf8)
+        let obs = try CodexDecoder.observation(account: fixture("codex-account"), rateLimits: data, now: Date())
+        #expect(obs.monthlyOnly == monthly)
+    }
+
     @Test func spendingCapSurvivesAQuotaReset() throws {
         let now = Date(timeIntervalSince1970: 1_797_000_000)
         let data = Data(#"{"rateLimits":{"spendControlReached":true,"primary":{"usedPercent":25,"resetsAt":1797000001}}}"#.utf8)
@@ -229,6 +241,16 @@ func fixture(_ name: String, extension ext: String = "json") throws -> Data {
         let now = Date(timeIntervalSince1970: 1_797_000_000)
         let obs = try AntigravityDecoder.observation(usageJSON: data, planName: nil, now: now)
         #expect(obs.windows.first?.resetsAt == now.addingTimeInterval(0.5))
+    }
+
+    @Test(arguments: [
+        #"{"status":"SUCCESS"}"#,
+        #"{"status":"SUCCESS","command":{"data":{"groups":[{"name":"Gemini Models","buckets":[{"window":"weekly"}]}]}}}"#,
+    ])
+    func anAnswerWithoutLimitsIsNotASignOut(answer: String) {
+        #expect(throws: ProviderError.failed("Unexpected agy response")) {
+            try AntigravityDecoder.observation(usageJSON: Data(answer.utf8), planName: nil, now: Date())
+        }
     }
 
     @Test func weeklyIsTheBarWhicheverHasLessLeft() {
