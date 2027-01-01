@@ -8,7 +8,7 @@ import Foundation
 /// accepted; evidence of a model request stops the command for that Claude Code version.
 ///
 /// The output is stream-json so that the run carries `usage_report`, the structured form of the
-/// /usage answer documented for the Agent SDK. The text answer is still read when it is missing.
+/// /usage answer documented for the Agent SDK. The text answer only tells a missing sign-in.
 enum ClaudeUsageCommand {
     typealias Run = @Sendable (_ executable: URL, _ arguments: [String], _ environment: [String: String],
                                _ directory: URL, _ timeout: TimeInterval) async -> ProcessRunner.Result?
@@ -58,7 +58,7 @@ enum ClaudeUsageCommand {
 
     /// The structured `usage_report` of a verified run.
     enum Report: Equatable {
-        /// This Claude Code does not send one; read the text instead.
+        /// This Claude Code is too old to send one, or has no plan limits to report.
         case absent
         /// The report object, as JSON.
         case present(Data)
@@ -107,7 +107,7 @@ enum ClaudeUsageCommand {
             return .usage(report: report, text: text, expiresAt: (result["credential_expires_at"] as? String).flatMap(parseDate))
         }
         // A sign-in complaint that made no model request is not a changed command.
-        if ClaudeDecoder.signedOutText(text.components(separatedBy: .newlines)) { return .signedOut }
+        if ClaudeDecoder.signedOutText(text) { return .signedOut }
         return .unreadable
     }
 

@@ -21,8 +21,6 @@ public struct UsageWindow: Sendable, Equatable, Identifiable {
     public var display: Display
     /// Lines shown under the bar, such as the models that used this allowance.
     public var detail: [String]
-    /// Replaces the reset time, e.g. "not used yet".
-    public var note: String?
     /// False for a limit on one model or surface: it is shown, but the provider's headline,
     /// colour, menu bar and notifications follow only the limits that cover everything.
     public var affectsProviderStatus: Bool
@@ -35,12 +33,10 @@ public struct UsageWindow: Sendable, Equatable, Identifiable {
         case bar
         /// One compact line under the bar with this id.
         case companion(of: String)
-        /// Only in the card's expanded section.
-        case more
     }
 
     public init(id: String, label: String, remaining: Double?, resetsAt: Date?, limitReached: Bool = false,
-                display: Display = .bar, detail: [String] = [], note: String? = nil, affectsProviderStatus: Bool = true) {
+                display: Display = .bar, detail: [String] = [], affectsProviderStatus: Bool = true) {
         self.id = id
         self.label = label
         self.remaining = remaining.map { min(max($0, 0), 1) }
@@ -48,7 +44,6 @@ public struct UsageWindow: Sendable, Equatable, Identifiable {
         self.limitReached = limitReached
         self.display = display
         self.detail = detail
-        self.note = note
         self.affectsProviderStatus = affectsProviderStatus
     }
 
@@ -98,11 +93,6 @@ public struct UsageReading: Sendable, Equatable {
         self.blocked = blocked
         self.lines = lines
         self.notes = notes
-    }
-
-    /// The window with the least left; this drives the card's main bar.
-    public var mostConstrained: UsageWindow? {
-        windows.filter { $0.remaining != nil && $0.affectsProviderStatus }.min { ($0.remaining ?? 1) < ($1.remaining ?? 1) }
     }
 
     /// Keep measured usage for the same period when a later reply omits the amount.

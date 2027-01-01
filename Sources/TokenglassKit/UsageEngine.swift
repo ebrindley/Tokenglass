@@ -129,11 +129,6 @@ public final class UsageEngine {
         }
     }
 
-    public func stop() {
-        loop?.cancel()
-        loop = nil
-    }
-
     /// Refreshes every enabled provider whose time has come.
     func refreshDue() {
         recheckInstallation()

@@ -20,7 +20,7 @@ do throws(ProviderError) {
     print("plan:", reading.planName ?? "-", "blocked:", reading.blocked)
     for window in reading.windows {
         let left = window.remaining.map { "\(Int(((1 - $0) * 100).rounded()))% used" } ?? "?"
-        let reset = window.note ?? window.resetsAt.map { "resets " + DurationText.reset($0, now: Date()) } ?? "-"
+        let reset = window.resetsAt.map { "resets " + DurationText.reset($0, now: Date()) } ?? "-"
         print(" ", window.label, left, reset, window.limitReached ? "LIMIT" : "", "[\(window.display)]")
         for line in window.detail { print("     ", line) }
     }

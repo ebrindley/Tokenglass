@@ -274,14 +274,9 @@ struct ProviderCard: View {
             }
 
             // More holds usage, credits and resets, and appears only when there is any.
-            let extra = live.filter { $0.display == .more }
-            if let reading, !(extra.isEmpty && reading.lines.isEmpty && reading.notes.isEmpty) {
+            if let reading, !(reading.lines.isEmpty && reading.notes.isEmpty) {
                 DisclosureGroup(isExpanded: $expanded.animation(nil)) {
                     VStack(alignment: .leading, spacing: 6) {
-                        ForEach(extra) { window in
-                            WindowRow(window: window, status: windowStatus(window), now: now,
-                                      colors: VendorColors(provider: snapshot.provider, second: true))
-                        }
                         ForEach(reading.lines + reading.notes, id: \.self) { note in
                             Text(note).font(.subheadline).foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -375,7 +370,7 @@ private struct WindowRow: View {
                 Text(window.label).font(.body)
                 Spacer()
                 // Red from 90% used; amber shows in the bar and symbols only, as on claude.ai.
-                Text(window.note ?? percentText)
+                Text(percentText)
                     .font(.body.monospacedDigit())
                     .foregroundStyle(status == .low ? Color.primary : StatusPalette.text(status).map { Color(nsColor: $0) } ?? .primary)
             }
@@ -394,7 +389,7 @@ private struct WindowRow: View {
             }
             .frame(height: 6)
             // The reset gets its own line so the local time and zone are never cut off.
-            let reset = window.note == nil ? window.resetsAt.map { "Resets \(DurationText.reset($0, now: now))" } : nil
+            let reset = window.resetsAt.map { "Resets \(DurationText.reset($0, now: now))" }
             if usagePage == nil {
                 if let reset { Text(reset).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary) }
             } else {

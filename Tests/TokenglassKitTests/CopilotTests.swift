@@ -28,7 +28,6 @@ import Testing
         let unlimited = ProviderSnapshot(provider: .copilot, available: true, observation: reading)
         let overall = OverallStatus.compute([unlimited], now: now, policy: .default)
         #expect(overall.focusRemaining == nil)
-        #expect(overall.lowestRemaining == nil)
         let unused = UsageWindow(id: "week", label: "Weekly", remaining: 1, resetsAt: nil)
         let metered = ProviderSnapshot(provider: .codex, available: true, observation:
             UsageReading(provider: .codex, planName: nil, observedAt: now, windows: [unused]))

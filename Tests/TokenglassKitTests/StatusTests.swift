@@ -168,7 +168,6 @@ import Testing
         ], now: now, policy: policy)
         #expect(overall.status == .critical)
         #expect(overall.focus == .codex)
-        #expect(overall.lowestRemaining == 0.10)
 
         let out = OverallStatus.compute([
             snapshot(.claude, remaining: [0.0, 0.5], reached: true, resetIn: 2_520),
@@ -264,7 +263,6 @@ import Testing
         #expect(quiet.status == .ok)
         #expect(quiet.focus == .codex)
         #expect(quiet.focusRemaining == 0.75)
-        #expect(quiet.lowestRemaining == 0.375)
 
         let warning = OverallStatus.compute([openCode(monthly: 75), codex], now: now, policy: policy)
         #expect(warning.status == .low)

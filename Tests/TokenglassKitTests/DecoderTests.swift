@@ -50,7 +50,6 @@ func fixture(_ name: String, extension ext: String = "json") throws -> Data {
         """.utf8)
         let obs = try CodexDecoder.observation(account: fixture("codex-account"), rateLimits: data, now: Date())
         #expect(!obs.blocked)
-        #expect(obs.mostConstrained?.id == "codex.primary")
         #expect(obs.windows.last?.display == .companion(of: "codex.other.secondary"))
     }
 

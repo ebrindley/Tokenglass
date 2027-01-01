@@ -262,9 +262,6 @@ public enum CursorDecoder {
         return "\(cycle ?? "")|\(allowance ?? "")"
     }
 
-    /// What the notification and card say when a pool is full but Cursor is not blocked.
-    public static let includedUsedUp = UsageWindow.includedUsedUp
-
     /// "On-demand: $9.64 of $50.00 used" from the spending limit and the amount used, or what is
     /// left when that is missing. Cursor leaves out amounts that are zero, so one that is missing is
     /// never read as a number. Enterprise sends the cent values as quoted integers.
