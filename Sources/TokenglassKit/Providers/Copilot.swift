@@ -28,10 +28,26 @@ public struct CopilotProvider: UsageProvider {
     public func isAvailable() -> Bool { executable() != nil }
 
     func executable() -> URL? {
-        if let cli = CommandLineTool.find("copilot", home: home) { return cli }
+        if let cli = CommandLineTool.find("copilot", home: home) { return Self.nativeBinary(behind: cli) ?? cli }
         // Running gh copilot could download the tool. Only use a copy gh already installed.
         let managed = home.appendingPathComponent(".local/share/gh/copilot/copilot")
         return FileManager.default.isExecutableFile(atPath: managed.path) ? managed : nil
+    }
+
+    /// npm's `copilot` is a Node script that only starts a native binary, and Node may be somewhere
+    /// Tokenglass does not look. The binary's package is inside the script's own or next to it.
+    static func nativeBinary(behind cli: URL) -> URL? {
+        let script = cli.resolvingSymlinksInPath()
+        guard script.pathExtension == "js" else { return nil }
+        #if arch(arm64)
+        let binary = "copilot-darwin-arm64/copilot"
+        #else
+        let binary = "copilot-darwin-x64/copilot"
+        #endif
+        let package = script.deletingLastPathComponent()
+        return [package.appendingPathComponent("node_modules/@github"), package.deletingLastPathComponent()]
+            .map { $0.appendingPathComponent(binary) }
+            .first { FileManager.default.isExecutableFile(atPath: $0.path) }
     }
 
     public func fetch(interactive: Bool) async throws(ProviderError) -> UsageReading {

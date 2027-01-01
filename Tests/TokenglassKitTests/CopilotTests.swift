@@ -104,6 +104,43 @@ import Testing
         }
     }
 
+    /// A home with npm's layout: the launcher links to a script, with the native package at `folder` if given.
+    func npmHome(nativeIn folder: String?) throws -> (home: URL, launcher: URL, native: URL?) {
+        let fm = FileManager.default
+        let home = fm.temporaryDirectory.appendingPathComponent("tg-copilot-\(UUID().uuidString)").resolvingSymlinksInPath()
+        let scope = home.appendingPathComponent(".npm-global/lib/node_modules/@github")
+        func install(_ path: String) throws -> URL {
+            let url = scope.appendingPathComponent(path)
+            try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data("#!/bin/sh\n".utf8).write(to: url)
+            try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+            return url
+        }
+        let script = try install("copilot/npm-loader.js")
+        let launcher = home.appendingPathComponent(".npm-global/bin/copilot")
+        try fm.createDirectory(at: launcher.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try fm.createSymbolicLink(at: launcher, withDestinationURL: script)
+        #if arch(arm64)
+        let package = "copilot-darwin-arm64"
+        #else
+        let package = "copilot-darwin-x64"
+        #endif
+        return (home, launcher, try folder.map { try install("\($0)\(package)/copilot") })
+    }
+
+    @Test(arguments: ["copilot/node_modules/@github/", ""])
+    func npmInstallRunsTheNativeBinary(folder: String) throws {
+        let (home, _, native) = try npmHome(nativeIn: folder)
+        defer { try? FileManager.default.removeItem(at: home) }
+        #expect(CopilotProvider(home: home).executable()?.path == native?.path)
+    }
+
+    @Test func npmInstallWithoutANativeBinaryRunsTheLauncher() throws {
+        let (home, launcher, _) = try npmHome(nativeIn: nil)
+        defer { try? FileManager.default.removeItem(at: home) }
+        #expect(CopilotProvider(home: home).executable()?.path == launcher.path)
+    }
+
     @Test func inheritedPipeDoesNotBypassTheDeadline() async throws {
         let home = try usageToolHome("copilot", script: "sleep 4 & exit 0")
         defer { try? FileManager.default.removeItem(at: home) }
