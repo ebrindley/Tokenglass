@@ -71,6 +71,13 @@ import Testing
         #expect(StatusEvaluator.status(of: snapshot(remaining: [0.9], age: 901), now: now, policy: policy) == .stale)
     }
 
+    @Test func aSignInProblemDoesNotHideTheReadingsAge() throws {
+        for (age, old) in [(899.0, false), (901.0, true)] {
+            let signedOut = snapshot(remaining: [0.9], age: age, error: .signedOut(for: .claude))
+            #expect(StatusEvaluator.isOld(try #require(signedOut.observation), now: now, policy: policy) == old)
+        }
+    }
+
     @Test func aStaleReadingCompetesOnWhatItStillProves() {
         let fresh = snapshot(.codex, remaining: [0.66])
         let old = snapshot(.claude, remaining: [0.32], age: 1_440)
@@ -170,6 +177,15 @@ import Testing
         #expect(out.status == .out)
         #expect(out.focus == .claude)
         #expect(out.resetsAt == now.addingTimeInterval(2_520))
+    }
+
+    @Test func theCountdownEndsWhenTheLastReachedLimitResets() {
+        let claude = provider(.claude, [window("weekly", used: 100, resetIn: 259_200, reached: true),
+                                        window("5h", used: 100, display: .companion(of: "weekly"), resetIn: 7_200, reached: true)])
+        #expect(OverallStatus.compute([claude], now: now, policy: policy).resetsAt == now.addingTimeInterval(259_200))
+        // An allowance that is used up without blocking does not set the time.
+        let codex = provider(.codex, [window("weekly", used: 100, resetIn: 259_200), window("5h", used: 100, resetIn: 7_200, reached: true)])
+        #expect(OverallStatus.compute([codex], now: now, policy: policy).resetsAt == now.addingTimeInterval(7_200))
     }
 
     @Test func aWorkingProviderOutranksProblems() {

@@ -168,13 +168,25 @@ final class OpenCodeStub: URLProtocol, @unchecked Sendable {
         #expect(throws: ProviderError.unsupported(OpenCodeProvider.changedStorage)) {
             try OpenCodeCredential.read(database: url, now: Self.now)
         }
+        // With a 1.x sign-in beside it, the missing table means OpenCode itself is old.
+        try Data("{}".utf8).write(to: url.deletingLastPathComponent().appendingPathComponent("auth.json"))
+        #expect(throws: ProviderError.unsupported(OpenCodeProvider.oldOpenCode)) {
+            try OpenCodeCredential.read(database: url, now: Self.now)
+        }
+        // An updated OpenCode can leave auth.json behind, so a table that changed is still a change.
+        sqlite3_open(url.path, &db)
+        sqlite3_exec(db, "CREATE TABLE credential (id text)", nil, nil, nil)
+        sqlite3_close(db)
+        #expect(throws: ProviderError.unsupported(OpenCodeProvider.changedStorage)) {
+            try OpenCodeCredential.read(database: url, now: Self.now)
+        }
     }
 
     @Test func openCodeOneAsksForAnUpdate() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("opencode-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try Data("{}".utf8).write(to: folder.appendingPathComponent("auth.json"))
-        #expect(throws: ProviderError.unsupported("Update OpenCode to show Go usage")) {
+        #expect(throws: ProviderError.unsupported(OpenCodeProvider.oldOpenCode)) {
             try OpenCodeCredential.read(database: folder.appendingPathComponent("opencode.db"), now: Self.now)
         }
     }

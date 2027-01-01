@@ -323,7 +323,7 @@ struct ProviderCard: View {
     }
 
     func windowStatus(_ window: UsageWindow) -> ProviderStatus {
-        if engine.status(of: snapshot.provider) == .stale { return .stale }
+        if engine.readingIsOld(snapshot.provider) { return .stale }
         if window.limitReached { return .out }
         return StatusEvaluator.level(remaining: window.remaining, policy: engine.policy)
     }

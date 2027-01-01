@@ -89,7 +89,8 @@ public enum AntigravityDecoder {
             }
             windows += arrange(buckets, group: groupLabel)
         }
-        if windows.isEmpty { throw ProviderError.signedOut(for: .antigravity) }
+        // agy says so in words when it is signed out, so a successful answer without limits is not that.
+        if windows.isEmpty { throw ProviderError.failed("Unexpected agy response") }
         return UsageReading(provider: .antigravity, planName: planName, observedAt: now, windows: windows)
     }
 

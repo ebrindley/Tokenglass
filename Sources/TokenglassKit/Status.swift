@@ -122,6 +122,11 @@ public enum StatusEvaluator {
         return main
     }
 
+    /// Past this age a reading is shown in gray, whatever the provider's current problem is.
+    public static func isOld(_ observation: UsageReading, now: Date, policy: StatusPolicy) -> Bool {
+        now.timeIntervalSince(observation.observedAt) > policy.refreshInterval * policy.staleAfterIntervals
+    }
+
     public static func status(of snapshot: ProviderSnapshot, now: Date, policy: StatusPolicy) -> ProviderStatus {
         guard let observation = snapshot.observation else {
             switch snapshot.lastError {
@@ -142,8 +147,7 @@ public enum StatusEvaluator {
 
         // An old reading is stale even if it said "out": with no reset time it would otherwise
         // stay out for as long as refreshes keep failing.
-        let age = now.timeIntervalSince(observation.observedAt)
-        if age > policy.refreshInterval * policy.staleAfterIntervals { return .stale }
+        if isOld(observation, now: now, policy: policy) { return .stale }
 
         let windows = statusWindows(observation, now: now)
         if observation.accountBlocked || windows.contains(where: \.limitReached) { return .out }
@@ -194,7 +198,7 @@ public struct OverallStatus: Sendable, Equatable {
     public var focus: ProviderID?
     /// Least remaining fraction across providers with live numbers.
     public var lowestRemaining: Double?
-    /// For `.out`: the soonest reset among blocking windows of the focus provider.
+    /// For `.out`: when the last reached limit of the focus provider resets, which ends the block.
     public var resetsAt: Date?
     /// Share left of the focus provider's headline window, the same number its card shows.
     public var focusRemaining: Double?
@@ -244,9 +248,7 @@ public struct OverallStatus: Sendable, Equatable {
         guard let best else { return OverallStatus(status: .noData, focus: nil, lowestRemaining: nil, resetsAt: nil) }
         var resetsAt: Date?
         if best.status == .out, let observation = best.snapshot.observation, !observation.accountBlocked {
-            let windows = StatusEvaluator.statusWindows(observation, now: now)
-            let blocking = windows.filter { $0.limitReached || ($0.remaining ?? 1) <= 0 }
-            resetsAt = blocking.compactMap(\.resetsAt).min()
+            resetsAt = StatusEvaluator.statusWindows(observation, now: now).filter(\.limitReached).compactMap(\.resetsAt).max()
         }
         return OverallStatus(status: best.status, focus: best.snapshot.provider, lowestRemaining: lowest, resetsAt: resetsAt,
                              focusRemaining: best.remaining, focusStale: best.stale)

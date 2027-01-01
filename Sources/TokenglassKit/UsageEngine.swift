@@ -109,6 +109,11 @@ public final class UsageEngine {
         return StatusEvaluator.status(of: snapshot, now: clock(), policy: policy)
     }
 
+    public func readingIsOld(_ id: ProviderID) -> Bool {
+        guard let observation = snapshots[id]?.observation else { return false }
+        return StatusEvaluator.isOld(observation, now: clock(), policy: policy)
+    }
+
     public var lastUpdated: Date? {
         visible.compactMap { $0.observation?.observedAt }.max()
     }
