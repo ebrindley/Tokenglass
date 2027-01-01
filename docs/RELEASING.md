@@ -14,7 +14,8 @@ GitHub Releases (see "How installed copies update" below).
    ```
 
    It checks that the version looks like `1.2.3` and is newer than the last tag,
-   that `main` is clean and matches `origin/main`, then pushes the tag `v0.2.0`.
+   that `main` has no uncommitted changes to tracked files and matches
+   `origin/main`, then pushes the tag `v0.2.0`.
    Pushing that tag by hand does the same.
 3. Open the **Release** run in the Actions tab and approve the `sign` job
    (Review deployments, then Approve). Only `v*` tags can use the `release`

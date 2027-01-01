@@ -11,7 +11,8 @@ cd "${0:A:h:h}"
 
 git fetch --quiet --tags origin main
 [[ $(git rev-parse --abbrev-ref HEAD) == main ]] || { echo "Switch to main first." >&2; exit 1; }
-[[ -z "$(git status --porcelain)" ]] || { echo "Commit or set aside changes first." >&2; exit 1; }
+# The tag is built from the commit on GitHub, so untracked files here cannot reach the release.
+[[ -z "$(git status --porcelain --untracked-files=no)" ]] || { echo "Commit or set aside changes first." >&2; exit 1; }
 [[ $(git rev-parse HEAD) == $(git rev-parse origin/main) ]] || { echo "main differs from origin/main; pull or push first." >&2; exit 1; }
 if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then echo "$tag already exists." >&2; exit 1; fi
 
