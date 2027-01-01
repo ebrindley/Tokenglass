@@ -4,156 +4,6 @@ import Testing
 
 private func utc(_ text: String) -> Date { ISO8601DateFormatter().date(from: text)! }
 
-private let ny = "America/New_York"
-
-@Suite struct ClaudeUsageParsingTests {
-    let now = utc("2026-12-06T15:00:00Z")
-
-    func parse(_ text: String) throws -> UsageReading {
-        try ClaudeDecoder.observation(usageText: text, planName: "Claude Ultra", now: now)
-    }
-
-    @Test func fixtureGivesWeeklyWindowsAndIgnoresContributingSection() throws {
-        let stream = try fixture("claude-usage-stream", extension: "jsonl")
-        guard case .usage(_, let text, let expiresAt) = ClaudeUsageCommand.interpret(stream, complete: true) else {
-            Issue.record("fixture was not accepted as a local /usage run")
-            return
-        }
-        #expect(abs((expiresAt ?? .distantPast).timeIntervalSince(utc("2026-12-16T09:43:40Z")) - 0.989) < 0.001)
-        let reading = try parse(text)
-        #expect(reading.windows.map(\.label) == ["Weekly, all models", "Weekly, Fable"])
-        #expect(reading.windows.map(\.id) == ["weekly-all-models", "weekly-fable"])
-        #expect(abs((reading.windows[0].remaining ?? 0) - 0.73) < 0.0001)
-        #expect(abs((reading.windows[1].remaining ?? 0) - 0.88) < 0.0001)
-        #expect(reading.windows[0].resetsAt == utc("2026-12-11T17:00:00Z"))
-        #expect(reading.windows[1].resetsAt == utc("2026-12-11T16:59:00Z"))
-        #expect(reading.planName == "Claude Ultra")
-        #expect(reading.windows.allSatisfy { !$0.limitReached })
-    }
-
-    @Test func labelsAndLimitReached() throws {
-        let reading = try parse("""
-        You are currently using your subscription to power your Claude Code usage
-
-        Current session: 100% used · resets 3pm (\(ny))
-        Current week (all models): 99% used
-        Current week (Sonnet): 100% used · resets Dec 8 at 3:30pm (\(ny))
-        Current extra: 5% used
-        """)
-        #expect(reading.windows.map(\.label) == ["5-hour", "Weekly, all models", "Weekly, Sonnet", "extra"])
-        #expect(reading.windows.map(\.limitReached) == [true, false, true, false])
-        #expect(reading.windows[1].resetsAt == nil)
-        #expect(reading.windows[0].resetsAt == utc("2026-12-06T20:00:00Z"))
-    }
-
-    @Test func modelLimitDoesNotBlockTheWholePlan() throws {
-        let usage = try parse("Current week (all models): 27% used\nCurrent week (Sonnet): 100% used")
-        #expect(usage.windows.map(\.affectsProviderStatus) == [true, false])
-        #expect(usage.windows.last?.limitReached == true)
-    }
-
-    @Test func unknownLineFailsTheWholeReading() {
-        #expect(throws: ClaudeDecoder.ParseError.self) {
-            try parse("Current week (all models): 27% used\nSomething new: here\n")
-        }
-        #expect(throws: ClaudeDecoder.ParseError.self) {
-            try parse("Current week (all models): 27 percent used\n")
-        }
-    }
-
-    @Test func noWindowsFails() {
-        #expect(throws: ClaudeDecoder.ParseError.self) {
-            try parse("You are currently using your subscription to power your Claude Code usage\n\nWhat's contributing to your usage?\n")
-        }
-    }
-
-    @Test func signedOutAndApiKeyAccounts() {
-        for text in ["Not logged in · Please run /login",
-                     "You are currently using your API key to power your Claude Code usage\n\n/usage is only available for subscription plans",
-                     "You are currently using your Console account"] {
-            #expect(throws: ProviderError.signedOut(for: .claude)) { try parse(text) }
-        }
-    }
-
-    @Test func nonAsciiDigitsFailTheReadingInsteadOfCrashing() {
-        #expect(throws: ClaudeDecoder.ParseError.self) { try parse("Current session: ١٠٠% used") }
-        #expect(throws: ClaudeDecoder.ParseError.self) { try parse("Current session: 5٠% used") }
-        #expect(throws: ClaudeDecoder.ParseError.self) { try parse("Current session: " + String(repeating: "9", count: 400) + "% used") }
-    }
-
-    @Test func unfamiliarTextIsAFailureNotSignedOut() {
-        #expect(throws: ClaudeDecoder.ParseError.self) { try parse("Usage is unavailable right now") }
-    }
-}
-
-@Suite struct ClaudeResetTimeTests {
-    func parse(_ text: String, at now: String) -> Date? { ClaudeResetTime.parse(text, now: utc(now)) }
-
-    @Test func dateAndTimeForms() {
-        #expect(parse("Dec 11 at 12pm (\(ny))", at: "2026-12-06T15:00:00Z") == utc("2026-12-11T17:00:00Z"))
-        #expect(parse("Dec 11 at 11:59am (\(ny))", at: "2026-12-06T15:00:00Z") == utc("2026-12-11T16:59:00Z"))
-        #expect(parse("Dec 11 at 12am (\(ny))", at: "2026-12-06T15:00:00Z") == utc("2026-12-11T05:00:00Z"))
-    }
-
-    @Test func timeOnlyMeansNextOccurrence() {
-        #expect(parse("3pm (\(ny))", at: "2026-12-06T15:00:00Z") == utc("2026-12-06T20:00:00Z"))
-        #expect(parse("3:30pm (\(ny))", at: "2026-12-06T21:00:00Z") == utc("2026-12-07T20:30:00Z"))
-    }
-
-    @Test func midnightBoundary() {
-        // 23:59 on Dec 5 in New York: midnight is a minute away.
-        #expect(parse("12am (\(ny))", at: "2026-12-06T04:59:00Z") == utc("2026-12-06T05:00:00Z"))
-        #expect(parse("12am (\(ny))", at: "2026-12-06T05:00:01Z") == utc("2026-12-06T05:00:00Z"))
-        #expect(parse("11:59pm (\(ny))", at: "2026-12-06T05:00:01Z") == utc("2026-12-06T04:59:00Z"))
-        #expect(parse("Dec 6 at 12am (\(ny))", at: "2026-12-06T04:59:00Z") == utc("2026-12-06T05:00:00Z"))
-    }
-
-    @Test func decemberToJanuaryRollover() {
-        #expect(parse("Jan 2 at 9am (\(ny))", at: "2026-12-30T12:00:00Z") == utc("2027-01-02T14:00:00Z"))
-        // January date seen from early January stays in the same year.
-        #expect(parse("Jan 5 at 9am (\(ny))", at: "2027-01-03T12:00:00Z") == utc("2027-01-05T14:00:00Z"))
-    }
-
-    @Test func daylightSavingChange() {
-        // US clocks spring forward on 2026-03-08: noon is UTC-4 that day, UTC-5 the day before.
-        #expect(parse("Mar 8 at 12pm (\(ny))", at: "2026-03-07T17:00:00Z") == utc("2026-03-08T16:00:00Z"))
-        // 3pm EST on Mar 7; the next 9am is 17 hours away because the day is 23 hours long.
-        #expect(parse("9am (\(ny))", at: "2026-03-07T20:00:00Z") == utc("2026-03-08T13:00:00Z"))
-    }
-
-    @Test func nonexistentLocalTimeIsRejected() {
-        // 2:30am does not exist in New York on 2026-03-08.
-        #expect(parse("Mar 8 at 2:30am (\(ny))", at: "2026-03-07T17:00:00Z") == nil)
-        #expect(parse("Mar 8 at 3:30am (\(ny))", at: "2026-03-07T17:00:00Z") == utc("2026-03-08T07:30:00Z"))
-        #expect(parse("Mar 8 at ١٢pm (\(ny))", at: "2026-03-07T17:00:00Z") == nil)
-    }
-
-    @Test func otherZones() {
-        #expect(parse("Dec 7 at 9am (Asia/Kolkata)", at: "2026-12-06T15:00:00Z") == utc("2026-12-07T03:30:00Z"))
-    }
-
-    @Test func rejectsWhatItCannotPlace() {
-        #expect(parse("Dec 11 at 12pm (Mars/Olympus)", at: "2026-12-06T15:00:00Z") == nil)
-        #expect(parse("Dec 11 at 12pm", at: "2026-12-06T15:00:00Z") == nil)
-        #expect(parse("Feb 30 at 12pm (\(ny))", at: "2026-02-27T15:00:00Z") == nil)
-        #expect(parse("Dec 11 at 13pm (\(ny))", at: "2026-12-06T15:00:00Z") == nil)
-        #expect(parse("soon", at: "2026-12-06T15:00:00Z") == nil)
-        // More than 8 days ahead, and more than 12 hours ago.
-        #expect(parse("Dec 20 at 12pm (\(ny))", at: "2026-12-06T15:00:00Z") == nil)
-        #expect(parse("Dec 5 at 12pm (\(ny))", at: "2026-12-06T15:00:00Z") == nil)
-        // A few hours ago is still placed; the status code drops the passed window.
-        #expect(parse("Dec 6 at 6am (\(ny))", at: "2026-12-06T15:00:00Z") == utc("2026-12-06T11:00:00Z"))
-    }
-
-    @Test func unknownZoneKeepsTheWindowWithoutAReset() throws {
-        let reading = try ClaudeDecoder.observation(
-            usageText: "Current week (all models): 27% used · resets Dec 11 at 12pm (Mars/Olympus)",
-            planName: nil, now: utc("2026-12-06T15:00:00Z"))
-        #expect(reading.windows.count == 1)
-        #expect(reading.windows[0].resetsAt == nil)
-    }
-}
-
 final class Recorder: @unchecked Sendable {
     private let lock = NSLock()
     private var _calls: [(executable: URL, arguments: [String], environment: [String: String], directory: URL,
@@ -179,15 +29,18 @@ final class Output: @unchecked Sendable {
 }
 
 @Suite struct ClaudeProviderTests {
-    let usageText = "You are currently using your subscription to power your Claude Code usage\n\n"
-        + "Current week (all models): 27% used · resets Dec 11 at 12pm (\(ny))\n\nWhat's contributing to your usage?\n"
+    static func report(percent: Any = 27) -> [String: Any] {
+        ["rate_limits": ["limits": [["kind": "weekly_all", "group": "weekly", "percent": percent, "resets_at": "2026-12-11T17:00:00+00:00"]]]]
+    }
 
-    func resultJSON(text: String? = nil, localCommand: String? = "usage", turns: Int = 0, cost: Double = 0,
+    /// The result event, after the message that carries the report when the run is a local `/usage`.
+    func resultJSON(text: String = "You are currently using your subscription to power your Claude Code usage",
+                    report: [String: Any]? = Self.report(), localCommand: String? = "usage", turns: Int = 0, cost: Double = 0,
                     inputTokens: Int = 0, expires: String? = "2026-12-16T09:43:40.989Z", dropping: [String] = []) -> Data {
         var object: [String: Any] = [
             "type": "result", "subtype": "success", "is_error": false, "num_turns": turns, "total_cost_usd": cost,
             "usage": ["input_tokens": inputTokens, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0],
-            "session_id": "00000000-0000-0000-0000-000000000000", "result": text ?? usageText,
+            "session_id": "00000000-0000-0000-0000-000000000000", "result": text,
         ]
         if let localCommand { object["local_command"] = localCommand }
         if let expires { object["credential_expires_at"] = expires }
@@ -200,7 +53,14 @@ final class Output: @unchecked Sendable {
                 object[key] = nil
             }
         }
-        return try! JSONSerialization.data(withJSONObject: object)
+        var events = [object]
+        if localCommand == "usage", let report {
+            let zeros = ["input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0]
+            events.insert(["type": "assistant", "local_command_run": ["command": "usage"], "usage_report": report,
+                           "message": ["model": "<synthetic>", "usage": zeros]], at: 0)
+        }
+        return Data(events.map { String(decoding: try! JSONSerialization.data(withJSONObject: $0), as: UTF8.self) }
+            .joined(separator: "\n").utf8)
     }
 
     struct Setup: @unchecked Sendable {
@@ -222,7 +82,8 @@ final class Output: @unchecked Sendable {
         try install(version: version, in: home)
         try fixture("claude-profile").write(to: home.appendingPathComponent(".claude.json"))
 
-        let suite = "tg-claude-tests-\(UUID().uuidString)"
+        // A path keeps the settings file in the folder that cleanUp removes, not in ~/Library/Preferences.
+        let suite = home.appendingPathComponent("defaults").path
         let defaults = UserDefaults(suiteName: suite)!
         let recorder = Recorder()
         let out = Output(output ?? resultJSON())
@@ -247,15 +108,15 @@ final class Output: @unchecked Sendable {
     }
 
     func cleanUp(_ setup: Setup) {
-        try? FileManager.default.removeItem(at: setup.home)
         setup.defaults.removePersistentDomain(forName: setup.suite)
+        try? FileManager.default.removeItem(at: setup.home)
     }
 
     @Test func readsUsageWithTheLocalCommandInAnEmptyTemporaryDirectory() async throws {
         let setup = try makeSetup()
         defer { cleanUp(setup) }
         let reading = try await setup.provider.fetch(interactive: false)
-        #expect(reading.windows.map(\.label) == ["Weekly, all models"])
+        #expect(reading.windows.map(\.label) == ["Weekly limit"])
         #expect(reading.planName == "Claude Ultra")
         let call = try #require(setup.recorder.calls.first)
         #expect(call.arguments == ["-p", "/usage", "--safe-mode", "--no-session-persistence", "--output-format", "stream-json", "--verbose"])
@@ -290,9 +151,23 @@ final class Output: @unchecked Sendable {
         let setup = try makeSetup(output: resultJSON(text: "Not logged in · Please run /login", localCommand: nil))
         defer { cleanUp(setup) }
         await #expect(throws: ProviderError.signedOut(for: .claude)) { try await setup.provider.fetch(interactive: false) }
+        // A local answer without a report is checked for a missing sign-in first.
+        setup.output.data = resultJSON(text: "You are currently using your API key to power your Claude Code usage", report: nil)
+        await #expect(throws: ProviderError.signedOut(for: .claude)) { try await setup.provider.fetch(interactive: false) }
         setup.output.data = resultJSON()
         _ = try await setup.provider.fetch(interactive: false)
-        #expect(setup.recorder.calls.count == 2)
+        #expect(setup.recorder.calls.count == 3)
+    }
+
+    @Test(arguments: [
+        ("Not logged in · Please run /login", true),
+        ("You are currently using your API key to power your Claude Code usage\n\n/usage is only available for subscription plans", true),
+        ("You are currently using your Console account", true),
+        ("You are currently using your subscription to power your Claude Code usage", false),
+        ("Usage is unavailable right now", false),
+    ])
+    func signedOutWording(text: String, signedOut: Bool) {
+        #expect(ClaudeDecoder.signedOutText(text) == signedOut)
     }
 
     @Test func failureWithoutAModelRunDoesNotLockOut() async throws {
@@ -473,8 +348,7 @@ final class Output: @unchecked Sendable {
     }
 
     @Test func parseFailureStillHonoursTheRenewalWindow() async throws {
-        let setup = try makeSetup(output: resultJSON(text: "Current week (all models): 27% used\nSomething new: here\n",
-                                                     expires: "2026-12-06T15:05:00Z"))
+        let setup = try makeSetup(output: resultJSON(report: Self.report(percent: "27"), expires: "2026-12-06T15:05:00Z"))
         defer { cleanUp(setup) }
         await #expect(throws: ProviderError.failed("Unexpected Claude response")) { try await setup.provider.fetch(interactive: false) }
         #expect(setup.recorder.calls.count == 1)
@@ -489,8 +363,8 @@ final class Output: @unchecked Sendable {
         let setup = try makeSetup(output: Data("not json".utf8))
         defer { cleanUp(setup) }
         await #expect(throws: ProviderError.failed("Unexpected Claude response")) { try await setup.provider.fetch(interactive: false) }
-        setup.output.data = resultJSON(text: "Something else entirely")
-        await #expect(throws: ProviderError.failed("Unexpected Claude response")) { try await setup.provider.fetch(interactive: false) }
+        setup.output.data = resultJSON(report: nil)
+        await #expect(throws: ProviderError.failed(ClaudeProvider.noReportMessage)) { try await setup.provider.fetch(interactive: false) }
         setup.output.data = resultJSON()
         _ = try await setup.provider.fetch(interactive: false)
         #expect(setup.recorder.calls.count == 3)

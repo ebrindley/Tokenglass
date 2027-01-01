@@ -36,7 +36,7 @@ private var fable: [String: Any] { ["model": ["display_name": "Fable"], "surface
             Issue.record("expected a verified run with a report, got \(outcome)")
             return
         }
-        #expect(expiresAt != nil)
+        #expect(abs((expiresAt ?? .distantPast).timeIntervalSince(utc("2026-12-16T09:43:40Z")) - 0.989) < 0.001)
         let reading = try ClaudeDecoder.observation(reportJSON: data, planName: "Claude Ultra", now: utc("2026-12-06T15:00:00Z"))
         #expect(reading.windows.map(\.label) == ["Weekly limit", "Fable (up to 50% of weekly)"])
         #expect(reading.windows.map(\.id) == ["weekly_all", "weekly_scoped"])
@@ -95,14 +95,13 @@ private var fable: [String: Any] { ["model": ["display_name": "Fable"], "surface
         #expect(ClaudeUsageCommand.interpret(stream(otherCommand), complete: true) == .unreadable)
     }
 
-    @Test func aMissingReportFallsBackToTextAndANullOneIsMalformed() throws {
+    @Test func aMissingReportIsAbsentAndANullOneIsMalformed() throws {
         var events = try streamEvents()
         events[1]["usage_report"] = nil
-        guard case .usage(.absent, let text, _) = ClaudeUsageCommand.interpret(stream(events), complete: true) else {
-            Issue.record("expected the text fallback")
+        guard case .usage(.absent, _, _) = ClaudeUsageCommand.interpret(stream(events), complete: true) else {
+            Issue.record("expected an absent report")
             return
         }
-        #expect(text.contains("Current week (all models)"))
         events[1]["usage_report"] = NSNull()
         guard case .usage(.malformed, _, _) = ClaudeUsageCommand.interpret(stream(events), complete: true) else {
             Issue.record("expected a malformed report")
@@ -149,7 +148,6 @@ private var fable: [String: Any] { ["model": ["display_name": "Fable"], "surface
         #expect(StatusEvaluator.status(of: snapshot, now: now, policy: .default) == .ok)
         let overall = OverallStatus.compute([snapshot], now: now, policy: .default)
         #expect(abs((overall.focusRemaining ?? 0) - 0.73) < 0.0001)
-        #expect(reading.mostConstrained?.id == "weekly_all")
     }
 
     @Test(arguments: [

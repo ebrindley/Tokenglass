@@ -11,17 +11,13 @@ settings:
   base:
     SWIFT_VERSION: "6.0"
     MACOSX_DEPLOYMENT_TARGET: "15.0"
+    # The release workflow signs with the Developer ID in a separate job.
     CODE_SIGN_IDENTITY: "-"
     CODE_SIGN_STYLE: Manual
     ENABLE_HARDENED_RUNTIME: YES
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
     DEAD_CODE_STRIPPING: YES
-  configs:
-    Release:
-      # The release workflow builds with an ad hoc signature, then signs with the Developer ID in a separate job.
-      CODE_SIGN_IDENTITY: "Developer ID Application"
-      OTHER_CODE_SIGN_FLAGS: "--timestamp"
 targets:
   Tokenglass:
     type: application

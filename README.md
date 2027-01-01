@@ -19,6 +19,8 @@ directly. It installs nothing into those tools and never signs in for you.
 A provider appears once its command-line tool is installed. If you're signed out, its card shows how
 to sign in again. Drag providers in Settings to reorder the cards. New providers follow your saved order.
 
+Claude needs Claude Code 2.1.273 or later.
+
 GitHub Copilot needs an installed [Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli).
 Sign in with `copilot login`. The card shows the remaining quota as percent used for premium
 interactions, chat and completions when reported. Unlimited features appear under More.

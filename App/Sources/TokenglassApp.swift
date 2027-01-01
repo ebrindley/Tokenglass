@@ -10,10 +10,6 @@ enum Prefs {
 struct TokenglassApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 
-    init() {
-        IconPreview.runIfRequested()
-    }
-
     var body: some Scene {
         // The menu bar item is AppKit (StatusItemController);
         // SwiftUI's MenuBarExtra re-rendered a custom label image in a loop and hung launch.

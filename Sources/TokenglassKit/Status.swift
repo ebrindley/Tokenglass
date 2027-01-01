@@ -196,8 +196,6 @@ public struct OverallStatus: Sendable, Equatable {
     /// providers that are fine, one with only monthly limits leads only when no other is there.
     /// A stale reading competes on what it still proves (`StatusEvaluator.staleFloor`).
     public var focus: ProviderID?
-    /// Least remaining fraction across providers with live numbers.
-    public var lowestRemaining: Double?
     /// For `.out`: when the last reached limit of the focus provider resets, which ends the block.
     public var resetsAt: Date?
     /// Share left of the focus provider's headline window, the same number its card shows.
@@ -206,11 +204,10 @@ public struct OverallStatus: Sendable, Equatable {
     /// only have passed since.
     public var focusStale: Bool
 
-    public init(status: ProviderStatus, focus: ProviderID?, lowestRemaining: Double?, resetsAt: Date?, focusRemaining: Double? = nil,
+    public init(status: ProviderStatus, focus: ProviderID?, resetsAt: Date?, focusRemaining: Double? = nil,
                 focusStale: Bool = false) {
         self.status = status
         self.focus = focus
-        self.lowestRemaining = lowestRemaining
         self.resetsAt = resetsAt
         self.focusRemaining = focusRemaining
         self.focusStale = focusStale
@@ -218,13 +215,8 @@ public struct OverallStatus: Sendable, Equatable {
 
     public static func compute(_ snapshots: [ProviderSnapshot], now: Date, policy: StatusPolicy) -> OverallStatus {
         var best: (snapshot: ProviderSnapshot, status: ProviderStatus, remaining: Double?, hasUsage: Bool, stale: Bool)?
-        var lowest: Double?
         for snapshot in snapshots where snapshot.available {
             var status = StatusEvaluator.status(of: snapshot, now: now, policy: policy)
-            if status.isWorking,
-               let least = snapshot.observation.flatMap({ StatusEvaluator.statusWindows($0, now: now).compactMap(\.remaining).min() }) {
-                lowest = min(lowest ?? 1, least)
-            }
             // The card's headline number; nil when the card has none either.
             var remaining = snapshot.observation.flatMap { StatusEvaluator.headlineWindow($0, now: now, policy: policy)?.remaining }
             var stale = false
@@ -245,12 +237,12 @@ public struct OverallStatus: Sendable, Equatable {
             } ?? true
             if outranks { best = (snapshot, status, remaining, hasUsage, stale) }
         }
-        guard let best else { return OverallStatus(status: .noData, focus: nil, lowestRemaining: nil, resetsAt: nil) }
+        guard let best else { return OverallStatus(status: .noData, focus: nil, resetsAt: nil) }
         var resetsAt: Date?
         if best.status == .out, let observation = best.snapshot.observation, !observation.accountBlocked {
             resetsAt = StatusEvaluator.statusWindows(observation, now: now).filter(\.limitReached).compactMap(\.resetsAt).max()
         }
-        return OverallStatus(status: best.status, focus: best.snapshot.provider, lowestRemaining: lowest, resetsAt: resetsAt,
+        return OverallStatus(status: best.status, focus: best.snapshot.provider, resetsAt: resetsAt,
                              focusRemaining: best.remaining, focusStale: best.stale)
     }
 }
