@@ -143,8 +143,8 @@ public final class UsageEngine {
         }
     }
 
-    /// Menu open, wake and manual refreshes. Menu open and wake share a cooldown and still
-    /// respect backoff; manual ignores both.
+    /// Menu open, wake and manual refreshes. Menu open and wake share a cooldown, and retry a failed
+    /// read without waiting for its backoff, except Claude's and a rate limit; manual ignores both.
     public func refreshAll(reason: RefreshReason) {
         // Waking while still locked waits for the unlock. Opening the menu proves the screen is
         // unlocked, which recovers from a missed unlock notification.
@@ -158,14 +158,16 @@ public final class UsageEngine {
             for id in ProviderID.allCases where enabled.contains(id) {
                 let due = (nextDue[id] ?? .distantPast) <= now
                 if !due, let last = lastBurst[id], now.timeIntervalSince(last) < burstCooldown { continue }
-                // A sign-in problem is usually fixed by the user meanwhile, so retry it too.
-                var signedOut = false
-                if case .signedOut = snapshots[id]?.lastError { signedOut = true }
+                // A sign-in problem is usually fixed by the user meanwhile, and a failed read often
+                // passes by itself. Claude's failures keep their wait: three in a day can pause it.
+                let retry = switch snapshots[id]?.lastError {
+                case .signedOut: true
+                case .failed: id != .claude
+                default: false
+                }
                 let observed = snapshots[id]?.observation?.observedAt ?? .distantPast
-                if !due, !signedOut, now.timeIntervalSince(observed) < freshFor { continue }
-                // Any failure since the last reading waits for its retry, including those that
-                // leave the backoff count alone.
-                if due || signedOut || snapshots[id]?.lastError == nil {
+                if !due, !retry, now.timeIntervalSince(observed) < freshFor { continue }
+                if due || retry || snapshots[id]?.lastError == nil {
                     refresh(id, interactive: false, reason: reason)
                 }
             }
@@ -230,16 +232,17 @@ public final class UsageEngine {
         if reason != .scheduled { lastBurst[id] = now }
         snapshots[id]?.lastAttempt = now
         let started = generation[id, default: 0]
+        let early = (nextDue[id] ?? .distantPast) > now
         Task { [weak self] in
             if forget { await provider.forgetCachedDetails() }
             let result: Result<UsageReading, ProviderError>
             do throws(ProviderError) { result = .success(try await provider.fetch(interactive: interactive)) }
             catch { result = .failure(error) }
-            self?.apply(result, to: id, generation: started)
+            self?.apply(result, to: id, generation: started, early: early)
         }
     }
 
-    func apply(_ result: Result<UsageReading, ProviderError>, to id: ProviderID, generation started: Int? = nil) {
+    func apply(_ result: Result<UsageReading, ProviderError>, to id: ProviderID, generation started: Int? = nil, early: Bool = false) {
         refreshing.remove(id)
         // Uninstall clears queued work. Any click still pending belongs to the current install,
         // even if the finishing request was started by an earlier one.
@@ -288,10 +291,16 @@ public final class UsageEngine {
                 nextDue[id] = afterResetDue(id, now: now) ?? now.addingTimeInterval(policy.refreshInterval)
                 return
             }
+            var retryAfter: TimeInterval?
+            if case .rateLimited(let seconds) = error {
+                retryAfter = seconds
+            } else if early {
+                // A read made before its time, such as by opening the menu, leaves the schedule alone.
+                // Otherwise looking at the menu during an outage would delay the recovery from it.
+                return
+            }
             let count = (failures[id] ?? 0) + 1
             failures[id] = count
-            var retryAfter: TimeInterval?
-            if case .rateLimited(let seconds) = error { retryAfter = seconds }
             var delay = Backoff.delay(failures: count, interval: policy.refreshInterval, retryAfter: retryAfter)
             if id == .claude, let retryAfter { delay = retryAfter }
             nextDue[id] = now.addingTimeInterval(delay)

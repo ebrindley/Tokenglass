@@ -267,9 +267,8 @@ private func settle(_ condition: @MainActor () -> Bool) async {
         await settle { a.fetches == 1 && b.fetches == 1 && engine.refreshing.isEmpty }
         time.now = start.addingTimeInterval(29)
         engine.refreshDue()
-        engine.burstCooldown = 0
         engine.refreshAll(reason: .menuOpened)
-        #expect(engine.refreshing.isEmpty, "opening the menu waits for the retry too")
+        #expect(engine.refreshing.isEmpty, "opening the menu right after the wake does not read again")
         time.now = start.addingTimeInterval(30)
         engine.refreshDue()
         #expect(engine.refreshing == [.cursor])
@@ -282,6 +281,57 @@ private func settle(_ condition: @MainActor () -> Bool) async {
         engine.refreshDue()
         #expect(engine.refreshing.isEmpty)
         time.now = start.addingTimeInterval(421)
+        engine.refreshDue()
+        #expect(engine.refreshing == [.cursor])
+    }
+
+    @Test func openingTheMenuRetriesAFailedReadOncePerCooldown() async {
+        let start = Date()
+        let time = TestClock(start)
+        let failed = StubProvider(.cursor, result: .failure(.failed("offline")))
+        let limited = StubProvider(.openCode, result: .failure(.rateLimited(retryAfter: 900)))
+        let claude = StubProvider(.claude, result: .failure(.failed("Claude Code did not answer")))
+        let engine = UsageEngine(providers: [failed, limited, claude], clock: { time.now })
+        for id in [ProviderID.cursor, .openCode, .claude] {
+            for _ in 0..<4 { engine.apply(.failure(id == .openCode ? .rateLimited(retryAfter: 900) : .failed("offline")), to: id) }
+        }
+        time.now = start.addingTimeInterval(10)
+        engine.refreshAll(reason: .menuOpened)
+        #expect(engine.refreshing == [.cursor], "a rate limit and Claude wait for their own retry")
+        await settle { engine.refreshing.isEmpty }
+        time.now = start.addingTimeInterval(69)
+        engine.refreshAll(reason: .menuOpened)
+        #expect(engine.refreshing.isEmpty)
+        time.now = start.addingTimeInterval(70)
+        engine.refreshAll(reason: .menuOpened)
+        #expect(engine.refreshing == [.cursor])
+    }
+
+    @Test func failedMenuRetriesDoNotDelayTheScheduledOne() async {
+        let start = Date()
+        let time = TestClock(start)
+        let stub = StubProvider(.cursor, result: .failure(.failed("offline")))
+        let engine = UsageEngine(providers: [stub], clock: { time.now })
+        engine.apply(.failure(.failed("offline")), to: .cursor)
+        for (index, seconds) in [10.0, 70, 130].enumerated() {
+            time.now = start.addingTimeInterval(seconds)
+            engine.refreshAll(reason: .menuOpened)
+            await settle { stub.fetches == index + 1 && engine.refreshing.isEmpty }
+        }
+        #expect(stub.fetches == 3)
+        time.now = start.addingTimeInterval(299)
+        engine.refreshDue()
+        #expect(engine.refreshing.isEmpty)
+        time.now = start.addingTimeInterval(300)
+        engine.refreshDue()
+        #expect(engine.refreshing == [.cursor])
+        await settle { engine.refreshing.isEmpty }
+
+        // That one was on time, so it takes the second backoff step.
+        time.now = start.addingTimeInterval(899)
+        engine.refreshDue()
+        #expect(engine.refreshing.isEmpty)
+        time.now = start.addingTimeInterval(900)
         engine.refreshDue()
         #expect(engine.refreshing == [.cursor])
     }
@@ -314,7 +364,8 @@ private func settle(_ condition: @MainActor () -> Bool) async {
         }
         time.now = start.addingTimeInterval(299)
         engine.refreshAll(reason: .menuOpened)
-        #expect(engine.refreshing.isEmpty, "opening the menu keeps the same pace")
+        #expect(engine.refreshing == [.cursor], "opening the menu keeps Claude's pace")
+        await settle { engine.refreshing.isEmpty }
         time.now = start.addingTimeInterval(300)
         engine.refreshDue()
         #expect(engine.refreshing == [.claude])
@@ -323,10 +374,10 @@ private func settle(_ condition: @MainActor () -> Bool) async {
         // A different failure after them backs off from the first step.
         time.now = start.addingTimeInterval(599)
         engine.refreshDue()
-        #expect(engine.refreshing.isEmpty)
+        #expect(!engine.refreshing.contains(.claude))
         time.now = start.addingTimeInterval(600)
         engine.refreshDue()
-        #expect(engine.refreshing == [.claude])
+        #expect(engine.refreshing.contains(.claude))
     }
 
     @Test func claudeWaitingForUsageAfterAResetChecksAgainSoonForAWhile() async {
